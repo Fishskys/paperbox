@@ -310,9 +310,10 @@ def clear_paper_metadata(
     Removes every field claim (``paper_field_provenance``), every source record
     (``paper_sources``), every identifier (``paper_identifiers`` -- so the DOI is
     released and the fingerprint falls back to title/content), the author and tag
-    links, and blanks the metadata columns on ``papers``. Chunks, index documents
-    and the stored PDF are untouched: this is "forget the bibliography, keep the
-    document", not a delete. ``dry_run=true`` only reports what would go.
+    links, and blanks the metadata columns on ``papers``. The full index metadata
+    snapshot is synchronized through the transactional outbox; chunk text,
+    embeddings and the stored PDF are retained. ``dry_run=true`` only reports
+    what would go.
 
     ``title`` is NOT NULL, so it becomes the empty string until metadata is
     imported again.

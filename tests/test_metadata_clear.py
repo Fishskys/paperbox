@@ -17,6 +17,8 @@ from app.db.models import (
     PapersTag,
     Author,
     PaperTag,
+    PaperChunk,
+    MetadataIndexUpdate,
 )
 from app.db.session import get_db
 from app.main import app
@@ -204,6 +206,65 @@ def test_preview_counts_without_deleting(db_session) -> None:
     assert (
         db_session.query(PaperSource).filter(PaperSource.paper_id == paper.id).count() == 1
     )
+
+
+def indexed_paper(session):
+    paper = make_paper(session, paper_type="journal", volume="42")
+    seed_full_metadata(session, paper)
+    session.add(PaperChunk(id=paper_service.new_uuid(), paper_id=paper.id, chunk_index=0, text="body"))
+    session.commit()
+    from app.search.snapshot import paper_metadata_snapshot
+
+    assert paper_service.paper_author_names(paper) == ["Alice"]
+    assert paper_metadata_snapshot(paper)["tags"]
+    return paper
+
+
+def test_clear_refreshes_all_fields_even_with_loaded_relationships(db_session, monkeypatch):
+    paper = indexed_paper(db_session)
+    updates = []
+
+    def refresh(rows):
+        updates.extend(rows)
+        return {"updated": len(rows), "failed": 0}
+
+    monkeypatch.setattr("app.search.opensearch.bulk_update_documents", refresh)
+    outcome = metadata_clear.clear_metadata(db_session, paper)
+    assert outcome.index_documents == 1
+    doc = updates[0]["doc"]
+    assert doc["title"] == ""
+    for key in ("year", "doi", "arxiv_id", "venue", "venue_year", "paper_type", "volume"):
+        assert doc[key] is None, key
+    for key in ("authors", "identifiers", "tags", "source_tags", "ieee_terms", "author_terms", "dynamic_index_terms"):
+        assert doc[key] == [], key
+    assert "text" not in doc and "embedding" not in doc
+
+
+def test_clear_index_failure_survives_as_retryable_outbox(db_session, monkeypatch):
+    paper = indexed_paper(db_session)
+
+    def unavailable(rows):
+        raise OSError("offline")
+
+    monkeypatch.setattr("app.search.opensearch.bulk_update_documents", unavailable)
+    metadata_clear.clear_metadata(db_session, paper)
+    pending = db_session.get(MetadataIndexUpdate, paper.id)
+    assert pending is not None and pending.attempts == 1
+    assert paper.title == "" and paper.year is None
+    monkeypatch.setattr("app.search.opensearch.bulk_update_documents", lambda rows: {"updated": len(rows), "failed": 0})
+    from app.services import metadata_index_sync
+
+    assert metadata_index_sync.flush_pending(db_session)["pending"] == 0
+
+
+def test_clear_without_commit_has_no_external_effect_and_rolls_back(db_session, monkeypatch):
+    paper = indexed_paper(db_session)
+    monkeypatch.setattr("app.search.opensearch.bulk_update_documents", lambda rows: pytest.fail("uncommitted clear must not touch index"))
+    metadata_clear.clear_metadata(db_session, paper, commit=False)
+    assert db_session.get(MetadataIndexUpdate, paper.id) is not None
+    db_session.rollback()
+    assert db_session.get(MetadataIndexUpdate, paper.id) is None
+    assert paper.title == "From IEEE"
 
 
 # --------------------------------------------------------------------------- #

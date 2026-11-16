@@ -462,7 +462,7 @@ IEEE Xplore 的 `issue` 偶尔采用“期号: 专题名”（如 `1: Single-Pho
 ### 4.9 元数据如何传播到检索与读接口
 
 - **索引快照**：`app/search/snapshot.py::paper_metadata_snapshot`（`Checker.check()`）把当前值写成 chunk 文档上的可过滤字段（`venue`/`venue_year`/`paper_type`/卷期页/`publication_date`/`identifiers`/四个 tag kind），INDEXING 阶段由
- `_index_rows`（`tasks.py`）调用。`provenance_service.write_field` 为已有分块的论文在同一 PG 事务内 upsert `metadata_index_updates`。后台 `metadata_sync` 批量锁定任务，只更新标题、作者、年份、标识符和过滤快照；保留文本与向量。成功仅删除已同步版本，失败记录尝试次数和安全错误类型，并移动到队尾避免阻塞其他论文。后续修改生成新版本，防止同步完成时误删更新。无分块的壳论文无需任务。
+ `_index_rows`（`tasks.py`）调用。`provenance_service.write_field` 为已有分块的论文在同一 PG 事务内 upsert `metadata_index_updates`。`metadata_clear.clear_metadata` 清空字段与关系时也登记该任务，并清除已加载的关系缓存；提交后立即尝试同步完整空快照，失败仍由后台重试。`commit=False` 只登记事务内变更，不调用索引；回滚同时撤销清空和待同步任务。后台 `metadata_sync` 批量锁定任务，只更新标题、作者、年份、标识符和过滤快照；保留文本与向量。成功仅删除已同步版本，失败记录尝试次数和安全错误类型，并移动到队尾避免阻塞其他论文。后续修改生成新版本，防止同步完成时误删更新。无分块的壳论文无需任务。
 - **读接口**：`PaperOut`直接输出当前值列 `volume/issue/pages/publication_date/
  paper_type/venue_edition_id/venue_year`；`GET /api/papers` 支持 `venue`/`year_from`/`year_to`/`paper_type`/`tag`/`author`
  过滤（**读 PG 当前值**，与检索读快照是两条路）。`author` 按 `authors.normalized_name` 匹配、多人 AND；

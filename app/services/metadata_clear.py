@@ -18,7 +18,6 @@ metadata, re-import later" means.
 from __future__ import annotations
 
 from dataclasses import dataclass, field as dataclass_field
-from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -34,7 +33,7 @@ from app.db.models import (
     PapersTag,
 )
 from app.services import metadata_identifiers as identifiers
-from app.services import paper_service
+from app.services import metadata_index_sync
 
 logger = get_logger(__name__)
 
@@ -85,7 +84,7 @@ class MetadataClearOutcome:
     tag_links: int = 0
     fingerprint: str = ""
     cleared_fields: list[str] = dataclass_field(default_factory=list)
-    #: Index documents whose ``title`` was rewritten (0 when nothing was indexed).
+    #: Documents whose full metadata snapshot was synchronized immediately.
     index_documents: int = 0
 
 
@@ -150,47 +149,20 @@ def clear_metadata(
 
     session.flush()
 
+    session.expire(paper, ["paper_authors", "paper_tags", "tag_links", "venue", "venue_edition", "identifiers", "sources", "field_provenance"])
+
     # 5. Re-derive the fingerprint: with no identifiers it falls back to the
     #    title/author/sha256 ladder, i.e. "this document's content".
     identifiers.refresh_primary(session, paper.id)
     fingerprint, _conflict = identifiers.upgrade_fingerprint(session, paper)
     outcome.fingerprint = fingerprint
 
-    # 6. Collect the chunk ids *before* committing -- after the commit the
-    #    session is expired and a lazy walk would re-query anyway.
-    from app.db.models import PaperChunk
-
-    chunk_ids = [
-        str(row[0])
-        for row in session.execute(
-            select(PaperChunk.id).where(PaperChunk.paper_id == paper.id)
-        ).all()
-    ]
-    blank_title = paper.title
-
+    # Persist the complete snapshot update with the clear, including retries if
+    # OpenSearch is unavailable. An uncommitted clear has no external effects.
+    metadata_index_sync.enqueue(session, paper.id)
     if commit:
         session.commit()
-
-    # 7. Push the blanked title into the index *after* the database is committed:
-    #    if the commit had failed, an index that already said "" would disagree
-    #    with a row that still has the old title. Only the ``title`` field is
-    #    rewritten (chunk text and embedding are untouched -- no re-embedding);
-    #    a failure here is logged, not raised: the database is the source of truth
-    #    and the next reindex/refresh reconciles the index.
-    try:
-        from app.search import opensearch
-
-        if chunk_ids:
-            outcome.index_documents = opensearch.bulk_update_documents(
-                [{"chunk_id": cid, "doc": {"title": blank_title}} for cid in chunk_ids]
-            )["updated"]
-    except Exception as exc:  # noqa: BLE001 - see above
-        logger.warning(
-            "index title refresh failed for %s: %s",
-            paper.id,
-            exc,
-            extra={"extra_fields": {"paper_id": paper.id}},
-        )
+        outcome.index_documents = metadata_index_sync.flush_pending(session, paper_id=paper.id)["updated"]
 
     logger.info(
         "paper metadata cleared",

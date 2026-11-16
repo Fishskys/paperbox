@@ -12,6 +12,8 @@
 
 删除也先锁定论文并检查活跃内容任务，冲突返回 409，尚未执行索引或对象删除。图片任务沿用自己的版本取消协议；取消不提前提交删除事务。流水线在最终发布与失败补偿前重新校验论文，已删除论文不能重新发布索引或被失败处理改回可见状态。REST 错误沿用 `detail` 字符串；MCP 对应 `CONFLICT`，前端使用已有错误显示机制。
 
+回归在 `tests/test_paper_task_safety.py`；`scripts/acceptance_paper_task_safety.py` 使用显式 `PAPERBOX_MIGRATION_TEST_DSN` 指向独立空测试库，在自动清理的临时 schema 中验证真实 PostgreSQL 并发登记、删除持锁、应用冷启动和 HTTP 闭环。对象存储、索引与推理服务使用替身。`scripts/acceptance_url_transport.py` 使用本地 HTTPS 服务和临时证书验证 IP 固定、SNI/证书主机名、相对重定向与重绑定拒绝；需要 `openssl`，不访问外网，临时文件、线程和 socket 自动清理。
+
 `POST /api/maintenance/jobs`（admin，202）接收 `request_id` UUID、`operation=metadata|consistency|reindex`、`dry_run`、`paper_id` 或 `paper_ids`（1–100 个不重复 UUID，两者互斥）、`limit`（1–2000）、`refresh_index`、`parser_papers`。reindex 必须显式提供 `paper_ids`。元数据与重建索引应用须携带已完成且参数相符的 `preview_job_id`；预览冻结论文 ID 与字段/来源版本，变更论文逐项报错，有活动任务或无原文则跳过，不扩大处理范围。同一身份和请求编号重复提交返回同一任务，参数不同返回 409。重建子任务与父报告中的接收结果在同一事务提交，然后入队；返回子任务编号不表示解析已完成。
 
 `GET /api/maintenance/jobs/{job_id}` 返回阶段、进度与 `report_available`；`GET /api/maintenance/jobs/requests/{request_id}` 查询当前身份的提交接收结果。`GET /api/maintenance/jobs/{job_id}/report` 下载 JSON 报告，尚无报告返回 409，部分执行后中断可下载已有报告；均要求 admin。执行中断不自动重新应用，现有 `/api/jobs/{job_id}/retry` 对维护任务返回 409。原有同步元数据及对账接口保持兼容。

@@ -304,7 +304,7 @@ class MetadataClearData(BaseModel):
     identifier_rows: int = 0
     author_links: int = 0
     tag_links: int = 0
-    #: Index documents whose ``title`` was blanked (0 for an unindexed paper).
+    #: Documents whose full metadata snapshot was synchronized immediately.
     index_documents: int = 0
     fingerprint: str = ""
     cleared_fields: list[str] = Field(default_factory=list)
