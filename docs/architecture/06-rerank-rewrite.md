@@ -87,7 +87,7 @@
 | 截断 | 精排后保留 `top_k × 2`，论文级聚合再收到 `top_k` | `hybrid.py`；`tests/test_rerank.py`（top_k=3 返回 6） |
 | 截断（native） | 折叠流按**篇**计数：`top_k` 篇（不是 `top_k` 个 chunk），精排后仍取 `top_k` 篇 | `hybrid.py`；`tests/test_native_hybrid.py` |
 | 精排池（native） | 每篇最多 `RERANK_CANDIDATES` 个 chunk 进交叉编码器（**与 `MAX_EVIDENCE` 解耦**），论文分取该篇最佳 chunk | `hybrid.py`；`tests/test_native_hybrid.py` |
-| 不丢候选 | 容器没打分的 hit 不消失，按原序追加在精排名单之后 | `hybrid.py` |
+| 不丢候选 | 评分预算之外的论文按第一阶段顺序追加在精排名单之后；最终论文聚合也保留这一顺序，不比较原始 BM25/kNN 与归一化精排分。分页在同一精排候选顺序上切片 | `hybrid.py`、`search_service.aggregate_papers`、`tests/test_search_recall.py` |
 | 双分数 | 一阶段分保留在 `retrieval_score`（含未被精排的 hit），`score` 被归一化精排分覆盖 | `hybrid.py`、|
 | 归一化边界 | 窗口内 max→1.0、min→0.0；只有一条或全平坦时全部为 1.0 → `relevance` 全 `high` | `hybrid.py`、`search_service.py` |
 | 降级语义 | `rerank_texts` 返回 `None` → 原序原分返回、`rerank_score` 保持 `None`、`rerank.model`/`rerank.took_ms` 为 `null`、无异常无 5xx | `hybrid.py`；`app/services/search_pipeline.py`；`tests/test_rerank.py` |

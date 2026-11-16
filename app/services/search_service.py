@@ -208,8 +208,9 @@ def aggregate_papers(
         text_limit: character budget of each evidence text (default 500).
 
     Returns:
-        Paper results ordered by descending paper score; ties fall back to the
-        best rank inside the group and then to ``paper_id`` for determinism.
+        Reranked papers first, ordered by their rerank-derived paper score;
+        unscored papers retain retrieval order. Without reranking, papers sort
+        by descending score. Ties use retrieval order and then ``paper_id``.
     """
     groups: dict[str, list[ChunkHit]] = {}
     order: dict[str, int] = {}
@@ -263,7 +264,13 @@ def aggregate_papers(
             )
         )
 
-    results.sort(key=lambda item: (-item.score, order.get(item.paper_id, 0), item.paper_id))
+    if any(item.rerank_score is not None for item in results):
+        # Unscored BM25/kNN values are not comparable to normalized rerank scores.
+        results.sort(key=lambda item: (item.rerank_score is None,
+            -item.score if item.rerank_score is not None else 0,
+            order.get(item.paper_id, 0), item.paper_id))
+    else:
+        results.sort(key=lambda item: (-item.score, order.get(item.paper_id, 0), item.paper_id))
     if top_k is not None:
         results = results[: max(0, top_k)]
     return results
@@ -273,25 +280,25 @@ def normalize_scores(results: list[PaperResult]) -> list[PaperResult]:
     """Rescale paper scores relative to the best hit of this query.
 
     Fusion scores (RRF) are tiny absolute numbers and not comparable across
-    queries, so the API exposes a 0..1 score: the top paper of the result set is
-    always 1.0 and the others are proportional to it. ``relevance`` is then
-    derived from that normalized value.
+    queries, so first-stage scores are normalized within the unscored group.
+    Already normalized rerank scores and the tiered result order are retained.
+    ``relevance`` is derived from each paper's normalized value.
     """
     if not results:
         return results
-    best = max(result.score for result in results)
+    unscored = [result for result in results if result.rerank_score is None]
+    best = max((result.score for result in unscored), default=0.0)
     if best <= 0:
-        for result in results:
+        for result in unscored:
             result.score = 0.0
             result.relevance = classify_relevance(0.0)
-        return results
     for result in results:
         if result.rerank_score is not None:
             # The reranker already produced a 0..1 score; keep it (and the
             # relevance derived from it) instead of re-normalizing RRF scores.
             result.relevance = classify_relevance(result.score)
             continue
-        result.score = round(result.score / best, 4)
+        result.score = round(result.score / best, 4) if best > 0 else 0.0
         result.relevance = classify_relevance(result.score)
     return results
 
@@ -354,7 +361,7 @@ def search_papers(
     engine round trip and reports the candidate pool's paper count as ``total``
     (used by callers that only want the page).
     """
-    from app.search.hybrid import ALIAS, count_papers, facet_counts, search_chunks
+    from app.search.hybrid import ALIAS, count_papers, search_chunks
 
     # Embed the query once per request (review 2026-10-05, P2-7): the search
     # and the paper-count courtesy query used to embed it separately, and the
