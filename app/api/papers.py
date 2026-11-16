@@ -54,7 +54,7 @@ from app.services import metadata_reextract
 from app.services import object_storage
 from app.services import paper_service as papers
 from app.services import reindex_service
-from app.workers import queue as job_queue
+from app.services.paper_tasks import PaperTaskConflict
 
 logger = get_logger(__name__)
 
@@ -525,7 +525,8 @@ def reindex_library_endpoint(
     )
 
 
-@router.post("/{paper_id}/reindex", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_write)])
+@router.post("/{paper_id}/reindex", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_write)],
+    responses={409: {"description": "Paper has an active content task or was concurrently deleted"}})
 def reindex_paper_endpoint(
     paper_id: str,
     session: Session = Depends(get_db),
@@ -540,7 +541,10 @@ def reindex_paper_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="paper file not found"
         )
-    job = ingest.create_reindex_job(session, paper, record)
+    try:
+        job = ingest.create_reindex_job(session, paper, record)
+    except PaperTaskConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {
         "job_id": job.id,
         "paper_id": paper.id,

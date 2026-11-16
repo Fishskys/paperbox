@@ -51,6 +51,7 @@ def get_job(job_id: str, session: Session = Depends(get_db), identity: AuthIdent
     response_model=JobOut,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_write)],
+    responses={409: {"description": "Job is not failed, paper was deleted, or another content task is active"}},
 )
 def retry_job(
     job_id: str,
@@ -78,7 +79,12 @@ def retry_job(
         except FigureError as exc:
             raise HTTPException(exc.status, detail={"code": exc.code, "message": str(exc)}) from exc
         return JobOut.model_validate(ingestion_service.serialize_job(existing))
-    prepared = ingestion_service.prepare_retry(session, job_id)
+    from app.services.paper_tasks import PaperTaskConflict
+
+    try:
+        prepared = ingestion_service.prepare_retry(session, job_id)
+    except PaperTaskConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if prepared is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

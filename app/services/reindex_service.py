@@ -363,7 +363,14 @@ def queue(
         if record is None:
             skipped.append({"paper_id": paper.id, "reason": "没有原始文件，无法重新解析"})
             continue
-        job = ingest.create_reindex_job(session, paper, record)
+        from app.services.paper_tasks import PaperTaskConflict
+
+        try:
+            job = ingest.create_reindex_job(session, paper, record)
+        except PaperTaskConflict as exc:
+            session.rollback()
+            skipped.append({"paper_id": paper.id, "reason": str(exc)})
+            continue
         job_ids.append(job.id)
     logger.info(
         "bulk reindex queued",

@@ -28,7 +28,7 @@ from app.core.config import settings
 from app.services import net_guard
 from app.core.logging import get_key_prefix, get_logger, get_request_id
 from app.db.models import IngestionJob, Paper, new_uuid
-from app.services import ingestion_audit, paper_service
+from app.services import ingestion_audit, paper_service, paper_tasks
 
 logger = get_logger(__name__)
 
@@ -472,6 +472,11 @@ def prepare_retry(session: Session, job_id: str) -> IngestionJob | None:
     refreshed row, or ``None`` when the job was not FAILED (unknown id, still
     running/completed, or the caller lost the race).
     """
+    existing = get_job(session, job_id)
+    if existing is None or existing.stage != STAGE_FAILED:
+        return None
+    if existing.paper_id:
+        paper_tasks.require_idle(session, existing.paper_id, exclude_job_id=job_id)
     claimed = session.execute(
         update(IngestionJob)
         .where(IngestionJob.id == job_id, IngestionJob.stage == STAGE_FAILED)
@@ -562,6 +567,7 @@ def recover_jobs(
 # --------------------------------------------------------------------------- #
 def prepare_reindex_job(session: Session, paper, record) -> IngestionJob:
     """Prepare without committing, so batch reports and accepted jobs commit together."""
+    paper = paper_tasks.require_idle(session, paper.id)
     job = create_job(
         session,
         source_type="reindex",
@@ -572,6 +578,7 @@ def prepare_reindex_job(session: Session, paper, record) -> IngestionJob:
     )
     job.paper_id = paper.id
     job.kind = "reindex"
+    session.flush()
     return job
 
 

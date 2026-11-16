@@ -145,6 +145,9 @@ def adopt_paper(
     paper row created by this ingest is deleted -- it never had a chunk, an index
     document or a provenance row of its own, so nothing is lost.
     """
+    from app.services import paper_tasks
+
+    target = paper_tasks.require_idle(session, target.id)
     moved = 0
     for record in paper_service.live_files(paper):
         new_key = record.object_key

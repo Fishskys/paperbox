@@ -52,6 +52,7 @@ from app.services import (
     paper_service,
 )
 from app.services.api_key_service import ROLE_WRITE, role_at_least
+from app.services.paper_tasks import PaperTaskConflict
 
 #: Switch that must be on for every writing tool (contract section 1.1).
 MASTER_SWITCH = "MCP_WRITE_ENABLED"
@@ -353,7 +354,10 @@ def register(server: MCPServer) -> None:
                     running_jobs=ingestion_service.count_running_jobs(session, paper_id),
                 )
                 if not dry_run:
-                    job = ingestion_service.create_reindex_job(session, paper, record)
+                    try:
+                        job = ingestion_service.create_reindex_job(session, paper, record)
+                    except PaperTaskConflict as exc:
+                        raise errors.ToolFailure(code=errors.CONFLICT, message=str(exc)) from exc
                     job_id = job.id
 
             if dry_run:

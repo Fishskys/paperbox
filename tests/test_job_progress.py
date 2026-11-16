@@ -25,7 +25,6 @@ from sqlalchemy.pool import StaticPool
 
 from app.db.models import (
     Author,
-    Base,
     IngestionJob,
     Paper,
     PaperAuthor,
@@ -383,7 +382,8 @@ def test_failure_keeps_the_stage_it_failed_at(factory, stubbed_pipeline):
     paper_id = make_paper(factory)
     job_id = make_job(factory, paper_id)
 
-    def explode(_texts):
+    def explode(_texts, *, title=None):
+        assert title == "A Paper"
         raise RuntimeError("embedding server down")
 
     with pytest.MonkeyPatch.context() as patched:

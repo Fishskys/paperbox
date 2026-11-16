@@ -381,6 +381,21 @@ def test_reindex_applies_and_returns_the_job(mcp_session, monkeypatch) -> None:
     assert envelope["data"]["job_id"] == "job-77"
 
 
+@pytest.mark.parametrize("tool,operation", [("paper_reindex", "create_reindex_job")])
+def test_paper_task_conflicts_are_structured_mcp_errors(mcp_session, monkeypatch, tool, operation):
+    from app.services.paper_tasks import PaperTaskConflict
+
+    def busy(*args, **kwargs):
+        raise PaperTaskConflict("paper has an active task: existing")
+
+    target = tools_write.ingestion_service if tool == "paper_reindex" else tools_write.paper_service
+    monkeypatch.setattr(target, operation, busy)
+    with mounted(write=True, reindex=True, delete=True) as client:
+        error = call_error(client, tool, {"paper_id": mcp_session["paper_id"], "dry_run": False})
+    assert error["error"]["code"] == "CONFLICT"
+    assert "active task" in error["error"]["message"]
+
+
 # --------------------------------------------------------------------------- #
 # paper_delete
 # --------------------------------------------------------------------------- #

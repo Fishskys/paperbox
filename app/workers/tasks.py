@@ -33,14 +33,13 @@ from app.db.models import IngestionJob, Paper, PaperChunk, PaperFile, new_uuid
 from app.db.session import SessionLocal
 from app.parsing.chunking import CHUNK_MODE_SEMANTIC, chunk_markdown
 from app.parsing.pdf import extract_embedded_metadata, extract_pages
-from app.search import mappings, opensearch, snapshot
+from app.search import opensearch, snapshot
 from app.services import degradation_service, embedding_service, ingestion_audit
 from app.services import ingestion_service as ingest
 from app.services import metadata_matcher
 from app.services import metadata_reextract, metadata_service, metadata_shell, metadata_sources
-from app.services.metadata_reextract import FILENAME_MATCH_CONFIDENCE
 from app.services import object_storage, paper_service, parser_service, provenance_service
-from app.services import original_attachment
+from app.services import original_attachment, paper_tasks
 
 logger = get_logger(__name__)
 
@@ -98,15 +97,7 @@ def reindex_paper(
         raise LookupError(f"paper {paper_id} has no stored original file")
 
     if job is None:
-        job = ingest.create_job(
-            session,
-            source_type="reindex",
-            source=paper.url,
-            filename=record.filename,
-            content_type=record.content_type,
-            size_bytes=record.size_bytes,
-        )
-        job.paper_id = paper.id
+        job = ingest.prepare_reindex_job(session, paper, record)
         session.commit()
 
     try:
@@ -525,6 +516,8 @@ def _run_pipeline(
     the job ends here as a completed no-op -- nothing is parsed and the index of
     the surviving version is left untouched.
     """
+    paper = paper_tasks.require_idle(session, paper.id, exclude_job_id=job.id)
+    job.paper_id = paper.id
     paper.status = paper_service.STATUS_PROCESSING
 
     # Degradation ledger (plan T7.3): stages report what they gave up on through
@@ -545,14 +538,12 @@ def _run_pipeline(
     # therefore only decides what the *chunks* are made of.
     pages = extract_pages(data)
 
-    record = None
     if dedupe and file_record is not None:
         resolution = _resolve_target_paper(
             session, job, paper, object_key, file_record, data, pages
         )
         paper = resolution.paper
         object_key = resolution.object_key
-        record = resolution.record
         if resolution.decision == paper_service.PRIMARY_ACTION_NON_PRIMARY:
             _finish_non_primary(session, job, paper, resolution.previous_status)
             return

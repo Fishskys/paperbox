@@ -14,6 +14,7 @@ from app.db.models import CleanupReceipt, IngestionJob, Paper, PaperFieldProvena
 from app.schemas.maintenance import MaintenanceIn
 from app.services import ingestion_service as ingest, metadata_reextract, paper_service
 from app.services import cleanup_policy, operation_receipts
+from app.services.paper_tasks import PaperTaskConflict
 
 
 class MaintenanceError(ValueError):
@@ -179,11 +180,15 @@ def execute(session: Session, job_id: str) -> None:
                 "status": "skipped_no_file" if one["skipped_no_file"] else "ready" if request["dry_run"] and one["changed_papers"] else "unchanged" if not one["changed_papers"] else "completed"})
         except Exception as exc:
             session.rollback()
-            report["failed"] += 1
-            report["errors"].append({"paper_id": paper_id, "error": str(exc)})
-            if report["items"] and report["items"][-1]["paper_id"] == paper_id:
-                report["items"][-1]["error"] = str(exc)
+            if isinstance(exc, PaperTaskConflict) and exc.active_job_id:
+                report["skipped_active"] += 1
+                report["items"].append({"paper_id": paper_id, "status": "skipped_active_job", "error": str(exc)})
             else:
-                report["items"].append({"paper_id": paper_id, "status": "failed", "error": str(exc)})
+                report["failed"] += 1
+                report["errors"].append({"paper_id": paper_id, "error": str(exc)})
+                if report["items"] and report["items"][-1]["paper_id"] == paper_id:
+                    report["items"][-1]["error"] = str(exc)
+                else:
+                    report["items"].append({"paper_id": paper_id, "status": "failed", "error": str(exc)})
         persist(session, job_id, progress=5 + 90 * (index + 1) / len(scope), report=report)
     persist(session, job_id, progress=100, report=report, finished=True)
