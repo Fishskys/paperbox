@@ -354,6 +354,6 @@
 8. **`Retry-After` 固定 2 秒**，不是配置项，积压很深时可能过于乐观。
 9. **MCP 侧的四项细化未做**（非缺口，见 `docs/architecture/11-mcp-agent-interface.md` [#12](11-mcp-agent-interface.md#12-未做与未验证事项当前口径)）：审计字段细化、错误码细化、预算与翻页边界细化、作业等待语义细化。
 10. **MCP 无速率限制**：审计能看见谁调了多少，但没有任何 per-key 限流（"限流未做"是明确记录在案的缺口）。
-11. **MCP 只在 Hermes 与 codex 上做过真机验收**：Claude Code（本机未安装）与自研 harness 的片段**未验证**；SSRF 闸残留 DNS rebinding 风险（解析与连接之间的竞态，已在 `net_guard.py` 明文标注）。
+11. **MCP 只在 Hermes 与 codex 上做过真机验收**：Claude Code（本机未安装）与自研 harness 的片段**未验证**。URL 下载的传输层固定已校验 IP，并保留原始 TLS 主机身份；详见 [URL 安全闸](11-mcp-agent-interface.md#6-入站-url-的安全闸ssrf)。
 9. **文档漂移（以代码为准）**：`docs/architecture/MVP-SPEC.md` [#2](MVP-SPEC.md#2-api-一览实测-openapijson)未列 `POST /api/jobs/{job_id}/retry` 与 `GET /api/search-logs`；`README.md` 第 3.4 节 的导入示例含无效的 `-F source_type=…`（README 已精简，原 第 3.4 节 示例移除）且响应示例字段名写作 `total_records`（同上），代码实际返回 `total`（`app/schemas/metadata.py`、`app/services/metadata_import.py`）；[MVP-SPEC.md](MVP-SPEC.md) 提示该文件部分表述已过期。
 10. **鉴权测试覆盖不全**：路由表（谁有门谁没门）与 401/403 语义已由 `tests/test_public_reads.py`、`tests/test_auth_rest.py` 钉住；仍缺「`Authorization` 头存在但 scheme 非 Bearer 时**不回退** `X-API-Key`」与 `AuthContextMiddleware` 数据库探测失败路径的用例。

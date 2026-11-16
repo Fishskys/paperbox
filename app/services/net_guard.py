@@ -17,12 +17,9 @@ read the metadata service or to probe the LAN. The rules are deliberately blunt:
   operator vouched for the name, and an entry that stops working the moment DNS
   changes would be a trap); a **CIDR** entry whitelists addresses only.
 
-Residual risk, stated plainly: the address is checked before the request and the
-socket layer resolves again when it connects, so a hostile DNS server could answer
-differently the second time (DNS rebinding). Closing that properly needs connecting
-to the validated IP with the original SNI, which breaks certificate validation for
-``https``; the per-hop check is the trade-off this project accepts, and the guard
-still runs in the worker (not only at request time) so a rebind has to win twice.
+The transport connects to validated IP literals while retaining the original Host
+and TLS server name. Environment proxies are disabled for inbound downloads so
+they cannot resolve the destination outside this guard.
 """
 
 from __future__ import annotations
@@ -33,6 +30,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlparse
+
+import httpx
 
 from app.core.config import settings
 
@@ -187,6 +186,34 @@ def check_redirect(current_url: str, location: str) -> str:
     return check_url(target)
 
 
+class _PinnedTransport(httpx.HTTPTransport):
+    def __init__(self):
+        # A pooled TLS connection to an IP must never be reused for another name.
+        super().__init__(limits=httpx.Limits(max_keepalive_connections=0), trust_env=False)
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        host = request.url.host
+        allowed = allowlist()
+        addresses = [ipaddress.ip_address(host)] if _looks_like_address(host) else resolve(host, request.url.port)
+        for address in addresses:
+            if not allowed.allows_name(host) and not allowed.allows_ip(address) and is_blocked_address(address):
+                raise URLBlocked(
+                    f"{host} resolves to the non-public address {address}; add the host "
+                    "or CIDR to INGEST_ALLOW_PRIVATE_HOSTS to allow it", url=str(request.url),
+                )
+        for index, address in enumerate(addresses):
+            pinned = httpx.Request(
+                request.method, request.url.copy_with(host=str(address)),
+                headers=request.headers, stream=request.stream,
+                extensions={**request.extensions, "sni_hostname": host},
+            )
+            try:
+                return super().handle_request(pinned)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if index == len(addresses) - 1:
+                    raise
+
+
 @contextmanager
 def open_stream(url: str, *, timeout: float, max_redirects: int = MAX_REDIRECTS) -> Iterator:
     """Open a guarded streaming GET, re-checking every redirect hop.
@@ -195,10 +222,8 @@ def open_stream(url: str, *, timeout: float, max_redirects: int = MAX_REDIRECTS)
     URL into ``http://169.254.169.254/`` without asking us. The response is yielded
     with the body still unread, so the caller keeps the streaming size guard.
     """
-    import httpx
-
     check_url(url)
-    client = httpx.Client(timeout=timeout, follow_redirects=False)
+    client = httpx.Client(timeout=timeout, follow_redirects=False, transport=_PinnedTransport(), trust_env=False)
     try:
         current = url
         for _ in range(max_redirects + 1):

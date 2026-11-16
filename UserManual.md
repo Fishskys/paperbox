@@ -147,7 +147,7 @@ uv run python scripts/healthcheck.py
 | `INGEST_DOWNLOAD_TIMEOUT` | URL 导入的下载超时（秒） | `120` | |
 | `INGEST_MAX_FILE_MB` | 单个 PDF 大小上限 | `100` | 超限 → 该文件 `rejected` / 单文件请求 422 |
 | `INGEST_CONCURRENCY` | 同时运行的导入流水线数 | `2` | `>0`；多出来的上传停在 `QUEUED`；embedding 是瓶颈，本机别调大 |
-| `INGEST_ALLOW_PRIVATE_HOSTS` | SSRF 闸的私网白名单（主机名或 CIDR，逗号分隔） | 空 | **空 = URL 导入只允许公网**；主机名条目整体信任（不校验其解析地址），CIDR 只放行命中网段的地址；命中闸 → 400 `SSRF_BLOCKED` |
+| `INGEST_ALLOW_PRIVATE_HOSTS` | SSRF 闸的私网白名单（主机名或 CIDR，逗号分隔） | 空 | **空 = URL 导入只允许公网**；主机名条目整体信任，CIDR 只放行命中网段的地址。下载连接已校验的 IP，保留域名和 HTTPS 证书校验，逐跳校验重定向；不使用环境 HTTP 代理。命中闸 → 400 `SSRF_BLOCKED` |
 | `INGEST_UPLOAD_CONCURRENCY` | 在途上传请求上限 | `2` | 超出返回 `429 + Retry-After: 2` |
 | `INGEST_QUEUE_HIGH_WATERMARK` | 处理队列深度阈值 | `50` | 达到后**只拒多文件**请求（429）；`0` 关闭该限制 |
 | `INGEST_MAX_FILES_PER_REQUEST` | 单请求文件数上限 | `20` | 超出 422 |

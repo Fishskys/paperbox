@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import socket
 
+import httpx
 import pytest
 
 from app.core.config import settings
@@ -157,6 +158,82 @@ def test_a_relative_redirect_is_resolved_before_checking(monkeypatch) -> None:
 def test_a_redirect_to_a_scheme_we_do_not_fetch_is_refused() -> None:
     with pytest.raises(net_guard.URLBlocked):
         net_guard.check_redirect("https://example.com/paper.pdf", "file:///etc/passwd")
+
+
+@pytest.mark.parametrize("address", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"])
+def test_stream_connects_to_validated_ip_with_original_tls_identity(monkeypatch, address):
+    monkeypatch.setattr(socket, "getaddrinfo", fake_dns(address))
+    seen = []
+
+    def send(transport, request):
+        seen.append(request)
+        assert request.url.host == address
+        assert request.headers["host"] == "example.com:8443"
+        assert request.extensions["sni_hostname"] == "example.com"
+        return httpx.Response(200, content=b"PDF")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", send)
+    with net_guard.open_stream("https://example.com:8443/p.pdf", timeout=1) as response:
+        assert response.read() == b"PDF"
+    assert len(seen) == 1
+
+
+def test_stream_rechecks_dns_at_connection_boundary(monkeypatch):
+    answers = iter(["93.184.216.34", "127.0.0.1"])
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: fake_dns(next(answers))(*a, **k))
+    sent = []
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda *args: sent.append(args))
+    with pytest.raises(net_guard.URLBlocked):
+        with net_guard.open_stream("https://example.com/p.pdf", timeout=1):
+            pass
+    assert sent == []
+
+
+def test_stream_does_not_use_environment_proxy(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9999")
+    monkeypatch.setattr(socket, "getaddrinfo", fake_dns("93.184.216.34"))
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda *a: httpx.Response(200, content=b"ok"))
+    original = httpx.Client.__init__
+
+    def initialize(client, *args, **kwargs):
+        assert kwargs.get("trust_env") is False
+        original(client, *args, **kwargs)
+
+    monkeypatch.setattr(httpx.Client, "__init__", initialize)
+    with net_guard.open_stream("https://example.com/p.pdf", timeout=1) as response:
+        assert response.read() == b"ok"
+
+
+def test_stream_falls_back_only_to_validated_addresses(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", fake_dns("93.184.216.34", "93.184.216.35"))
+    seen = []
+
+    def send(transport, request):
+        seen.append(request.url.host)
+        if len(seen) == 1:
+            raise httpx.ConnectError("unreachable", request=request)
+        return httpx.Response(200, content=b"ok")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", send)
+    with net_guard.open_stream("https://example.com/p.pdf", timeout=1) as response:
+        assert response.read() == b"ok"
+    assert seen == ["93.184.216.34", "93.184.216.35"]
+
+
+def test_stream_redirect_to_private_address_is_blocked_and_closed(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", fake_dns("93.184.216.34"))
+    responses = []
+
+    def send(transport, request):
+        response = httpx.Response(302, headers={"location": "http://127.0.0.1/private"})
+        responses.append(response)
+        return response
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", send)
+    with pytest.raises(net_guard.URLBlocked):
+        with net_guard.open_stream("https://example.com/p.pdf", timeout=1):
+            pass
+    assert len(responses) == 1 and responses[0].is_closed
 
 
 __all__ = ["fake_dns"]

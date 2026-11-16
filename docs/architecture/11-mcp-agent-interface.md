@@ -318,6 +318,7 @@ paper_search(query="低功耗 SRAM 漏电", mode="hybrid")          # rerank 默
 | 重定向 | **每一跳重新校验** |
 | 白名单 | `INGEST_ALLOW_PRIVATE_HOSTS`（默认**空**）：主机名或 CIDR。**名字**条目整体信任（不再校验它解析出的地址 —— 否则名字白名单在 DNS 一变就失效）；**CIDR** 条目只放行地址 |
 | 落地 | `app/services/net_guard.py`；`ingestion_service.download_pdf` 用 `net_guard.open_stream`（`follow_redirects=False` 手工逐跳校验）；REST `/ingest` 与 MCP `paper_import` 都在**建作业前**先过闸（失败：REST 400 / MCP `SSRF_BLOCKED`）。重定向到内网、或被 DNS 改成内网，都会在下载那一步再被拦（此时按既有码记 `DOWNLOAD_FAILED`，因为作业错误码是 API 面、不新增） |
+| 实际连接 | 传输层重新校验全部目标地址后连接 IP 字面量，保留原始 Host、HTTPS SNI 和证书校验；不使用环境 HTTP 代理，不跨域复用 IP 上的 TLS 连接 |
 | 失败 | `SSRF_BLOCKED`（`retryable=false`，`hint` 指向该白名单变量） |
 
 > ⚠️ 这是对 **REST 既有行为**的加固：加闸之后，"从内网地址导入 PDF"必须显式写白名单。
@@ -500,7 +501,7 @@ Python 侧直接 `pip install mcp` 后用 `mcp.client.streamable_http.streamable
 
 - **Claude Code**：本机未安装，片段按官方形态书写、未真机验证。
 - **自研 harness / 裸协议**：给了不依赖 SDK 的 `curl` 最小握手，未在本项目真机验证。
-- **SSRF 闸的 DNS rebinding 残留风险**：解析与连接之间的竞态，已在 `app/services/net_guard.py` 明文标注。
+- **URL 下载连接边界**：`net_guard.open_stream` 在传输层重新校验全部目标地址，并连接已验证的 IP；保留原始 Host、HTTPS SNI 和证书校验，每跳重定向独立校验。下载禁用环境 HTTP 代理，防止代理侧解析绕过地址限制；私网来源通过 `INGEST_ALLOW_PRIVATE_HOSTS` 显式放行。
 
 **未做（明确记录，非遗忘）**：
 
