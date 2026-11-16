@@ -133,8 +133,8 @@ MCP 端点与 REST **同进程、共用配置/鉴权/日志**：检索与读正�
 | 解析 | PDF → 结构化 markdown（页码 / 章节 / 表格） | 远端 **docling-serve**（主）与内置 **pymupdf**（降级）双后端，产物缓存到 MinIO 可重放 |
 | 图片 | figure 图号、图注、预览与原生区域 PDF | **PDFFigures2 + PyMuPDF**，后台显式提取，自动结果需要复核；[部署与接口](docs/architecture/12-paper-figures.md) |
 | 切块 | 切成约 400 token 的块，带页码与章节标题 | 定长与「语义低谷」两种策略（`app/parsing/chunking.py`） |
-| 向量化 | 文本 → 1024 维向量 | 独立推理容器（fastembed / `intfloat/multilingual-e5-large`），单队列限批 |
-| 精排 | 查询-候选交叉编码重排 | 同一容器内的交叉编码器（可换任意 ONNX 模型，现用 int8 多语言档） |
+| 向量化 | 文本 → 512 维向量 | 共享推理服务 local-embed（`EmbeddingGemma-2`，OpenAI 兼容 `:8091`），单队列限批；精排亦走同一服务（mmarco cross-encoder） |
+| 精排 | 查询-候选交叉编码重排 | 同一 local-embed 服务内的交叉编码器（可换任意 ONNX 模型，现用 mmarco int8 多语言档） |
 | 索引 | 块级文档进检索库（全文 + 向量） | OpenSearch，CJK bigram 分词 + kNN；别名切换做迁移 |
 | 检索 | 双路召回 → 融合 → 按论文折叠 → 精排 → 聚合证据 | **引擎侧 RRF(k=60) + collapse**（默认，`app/search/native.py`）；可切回应用侧双路融合 + 聚合（`app/search/hybrid.py`） |
 | 元数据 | 论文 / 来源记录 / 字段级账本三层模型，标识符去重 | PostgreSQL + SQLAlchemy + Alembic 迁移 |

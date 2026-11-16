@@ -36,10 +36,18 @@ def _endpoint() -> str:
     return f"{base}{EMBED_PATH}"
 
 
-def _post_batch(texts: Sequence[str], timeout: float) -> list[list[float]]:
+def _post_batch(texts: Sequence[str], timeout: float, input_type: str | None = None,
+                title: str | None = None) -> list[list[float]]:
     payload = {"texts": list(texts)}
     if settings.embedding_model:
         payload["model"] = settings.embedding_model
+    # 角色提示（仿 Cohere/Voyage input_type）：服务端据此套用模型检索前缀。
+    # 传 "query"/"document"；传 None 则不加前缀（保持旧行为）。
+    if input_type:
+        payload["input_type"] = input_type
+    # 文档标题：供服务端 doc_prefix 的 {title} 占位使用（EG2 建议带标题）。
+    if title:
+        payload["title"] = title
     with httpx.Client(timeout=timeout) as client:
         response = client.post(_endpoint(), json=payload)
     if response.status_code >= 400:
@@ -84,6 +92,8 @@ def embed_texts(
     texts: Sequence[str],
     batch_size: int | None = None,
     retries: int | None = None,
+    input_type: str = "document",
+    title: str | None = None,
 ) -> list[list[float]]:
     """Embed ``texts`` in batches, retrying transient failures with backoff.
 
@@ -93,6 +103,13 @@ def embed_texts(
         batch_size: number of texts per HTTP request (default 32 from spec,
             overridable through ``EMBEDDING_BATCH_SIZE``).
         retries: extra attempts per batch after the first failure (default 2).
+        input_type: retrieval role passed to the embedding server so it can
+            apply the model's asymmetric prefix ("query" for search queries,
+            "document" for indexed chunks). Defaults to "document": every
+            corpus/index call site embeds documents. Pass "query" for queries.
+        title: optional document title forwarded to the server for the
+            ``{title}`` slot of the document prefix (EG2 recommends it). Only
+            meaningful when every text in the batch shares that title.
 
     Returns:
         One vector per input text, already dimension-checked.
@@ -116,7 +133,7 @@ def embed_texts(
         last_error: Exception | None = None
         for attempt in range(retries + 1):
             try:
-                produced = _post_batch(batch, timeout)
+                produced = _post_batch(batch, timeout, input_type, title)
                 if len(produced) != len(batch):
                     raise EmbeddingError(
                         f"embedding server returned {len(produced)} vectors for "
@@ -150,9 +167,13 @@ def embed_texts(
     return vectors
 
 
-def embed_text(text: str) -> list[float]:
-    """Convenience wrapper for a single text (used by semantic search)."""
-    return embed_texts([text])[0]
+def embed_text(text: str, input_type: str = "query", title: str | None = None) -> list[float]:
+    """Convenience wrapper for a single text (used by semantic search).
+
+    ``input_type`` defaults to "query" because the only callers are search
+    queries; corpus indexing goes through :func:`embed_texts` ("document").
+    """
+    return embed_texts([text], input_type=input_type, title=title)[0]
 
 
 def embedding_metadata() -> dict[str, object]:

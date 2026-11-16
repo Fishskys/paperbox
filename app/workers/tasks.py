@@ -633,7 +633,9 @@ def _run_pipeline(
     _advance_stage(session, job, STAGE_EMBEDDING, PROGRESS_EMBEDDING)
 
     try:
-        vectors = embedding_service.embed_texts([chunk.text for chunk in chunks])
+        vectors = embedding_service.embed_texts(
+            [chunk.text for chunk in chunks], title=paper.title
+        )
         if len(vectors) != len(rows):
             raise ingest.IngestionError(
                 f"embedding count mismatch: {len(vectors)} vectors for {len(rows)} chunks"

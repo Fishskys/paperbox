@@ -156,10 +156,11 @@ def test_index_probe_swallows_a_dead_opensearch(monkeypatch) -> None:
 
 
 def test_agreeing_sides_pass(monkeypatch) -> None:
-    monkeypatch.setattr(embedding_service, "container_dimension", lambda: 1024)
-    monkeypatch.setattr(embedding_service, "index_dimension", lambda: 1024)
+    dim = embedding_service.settings.embedding_dimension
+    monkeypatch.setattr(embedding_service, "container_dimension", lambda: dim)
+    monkeypatch.setattr(embedding_service, "index_dimension", lambda: dim)
     report = embedding_service.check_dimension_consistency()
-    assert report == {"expected": 1024, "container": 1024, "index": 1024}
+    assert report == {"expected": dim, "container": dim, "index": dim}
 
 
 def test_unknown_sides_pass(monkeypatch) -> None:
@@ -180,7 +181,8 @@ def test_a_container_mismatch_stops_startup(monkeypatch) -> None:
 
 def test_an_index_mismatch_stops_startup(monkeypatch) -> None:
     """The live index was built for another width -- writes would all fail."""
-    monkeypatch.setattr(embedding_service, "container_dimension", lambda: 1024)
-    monkeypatch.setattr(embedding_service, "index_dimension", lambda: 768)
+    dim = embedding_service.settings.embedding_dimension
+    monkeypatch.setattr(embedding_service, "container_dimension", lambda: dim)
+    monkeypatch.setattr(embedding_service, "index_dimension", lambda: dim - 256)
     with pytest.raises(RuntimeError, match="OPENSEARCH_INDEX"):
         embedding_service.check_dimension_consistency()
