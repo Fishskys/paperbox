@@ -381,7 +381,7 @@ def test_reindex_applies_and_returns_the_job(mcp_session, monkeypatch) -> None:
     assert envelope["data"]["job_id"] == "job-77"
 
 
-@pytest.mark.parametrize("tool,operation", [("paper_reindex", "create_reindex_job")])
+@pytest.mark.parametrize("tool,operation", [("paper_reindex", "create_reindex_job"), ("paper_delete", "purge_paper")])
 def test_paper_task_conflicts_are_structured_mcp_errors(mcp_session, monkeypatch, tool, operation):
     from app.services.paper_tasks import PaperTaskConflict
 

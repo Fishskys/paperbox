@@ -483,7 +483,7 @@ def invalidate_for_purge(session, record):
             )
         ),
     )
-    session.commit()
+    session.flush()
 
 
 def check_run(session, run_id):

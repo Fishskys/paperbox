@@ -435,7 +435,10 @@ def register(server: MCPServer) -> None:
                     running_jobs=preview.running_jobs,
                 )
                 if not dry_run:
-                    outcome = paper_service.purge_paper(session, paper)
+                    try:
+                        outcome = paper_service.purge_paper(session, paper)
+                    except PaperTaskConflict as exc:
+                        raise errors.ToolFailure(code=errors.CONFLICT, message=str(exc)) from exc
                     data.deleted = True
                     data.objects_removed = outcome.objects_removed
                     data.chunks = outcome.chunks_removed

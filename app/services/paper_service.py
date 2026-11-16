@@ -306,8 +306,7 @@ class DeletePreview:
     chunks: int
     objects: int
     object_bytes: int
-    #: Jobs still running for this paper: deleting under a running pipeline is the
-    #: caller's call, but the preview has to say so.
+    #: Preview count; active content jobs prevent applying the deletion.
     running_jobs: int
 
 
@@ -366,7 +365,9 @@ def purge_paper(session: Session, paper: Paper) -> PurgeOutcome:
     """
     from app.search import opensearch
     from app.services import object_storage
+    from app.services import paper_tasks
 
+    paper = paper_tasks.require_idle(session, paper.id)
     removed_chunks = opensearch.delete_by_paper_id(paper.id)
     from app.services.figure_service import invalidate_for_purge
     invalidate_for_purge(session, paper)

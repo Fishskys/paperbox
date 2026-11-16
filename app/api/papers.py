@@ -25,7 +25,6 @@ from app.schemas.paper import (
     ReindexOut,
     PaperChunkList,
     PaperDegradationList,
-    PaperDegradationOut,
     PaperListOut,
     PaperOut,
 )
@@ -42,7 +41,6 @@ from app.schemas.metadata import (
     ReextractIn,
     ReextractOut,
 )
-from app.search import opensearch
 from app.search.opensearch import SearchIndexError
 from app.services import chunk_service
 from app.services import citation_service
@@ -439,7 +437,8 @@ def rollback_paper_metadata(
     )
 
 
-@router.delete("/{paper_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_write)])
+@router.delete("/{paper_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_write)],
+    responses={409: {"description": "Paper has an active content task or was concurrently deleted"}})
 def delete_paper(paper_id: str, session: Session = Depends(get_db)) -> Response:
     """Delete a paper everywhere, following plan section 23.
 
@@ -452,6 +451,8 @@ def delete_paper(paper_id: str, session: Session = Depends(get_db)) -> Response:
     paper = _load_paper(session, paper_id)
     try:
         papers.purge_paper(session, paper)
+    except PaperTaskConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except SearchIndexError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

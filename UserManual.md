@@ -672,7 +672,7 @@ uv run python scripts/import_metadata.py tests/metadata/ieee_metadata_example.js
 | 401 Unauthorized | 要凭据的接口没带（或带了格式不对的）凭证：`AUTH_ENABLED=true` 时的**写接口**，以及 `AUTH_READ_ACCESS=key` 时的**读接口** | 缺 `Authorization: Bearer *** 档位不够的 key 打写接口也是 401（视为「你还能带一把更强的 key 进来」）；响应头带 `WWW-Authenticate: Bearer`。读门为 `public`（默认）时读接口**不会** 401 |
 | 403 Forbidden | 凭证不匹配，或档位不足 | key 不对（detail 为 `Invalid API key`）；或 key 有效但**档位低于该端点要求**（detail 含 `insufficient role` 并写明差哪一档，见 [#2.1.1](#211-端点--最低密钥档位auth_enabledtrue-时)）；改了 `.env` 后忘了重启应用也会 403。读门为 `public`（默认）时读接口上无效 key **不会** 403 |
 | 404 Not Found | 路径不存在或功能未开启 | `/api/papers/ingest/dir` 在 `INGEST_LOCAL_ROOTS` 为空时**就是 404**（功能关闭，不是路径写错） |
-| 409 Conflict | 状态冲突 | 目前只有一处：重试一个**不是** `FAILED` 的作业（`only FAILED jobs can be retried`） |
+| 409 Conflict | 状态冲突 | 重试非 `FAILED` 作业、同篇论文已有活跃导入/重建任务时再次重建或重试、处理中的论文被请求删除，以及维护预览或来源版本失效等；根据 `detail` 刷新状态后操作 |
 | 413 Request Entity Too Large | 单请求总字节超限 | 超 `INGEST_MAX_REQUEST_MB`（默认 200 MB）；拆分请求或调大该值 |
 | 415 Unsupported Media Type | 文件类型不支持 | 非 PDF 上传；或压缩包不是 zip（7z / rar / tar 一律 415，会把支持格式写在响应里） |
 | 422 Unprocessable Entity | 参数校验失败 | 字段类型/取值非法；响应体含 `loc`/`msg`/`type`，对照定位。常见：单文件超 `INGEST_MAX_FILE_MB`、文件数超 `INGEST_MAX_FILES_PER_REQUEST`、`identifier` 的 scheme 不认识 |

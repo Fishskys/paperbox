@@ -306,6 +306,8 @@ paper_search(query="低功耗 SRAM 漏电", mode="hybrid")          # rerank 默
 
 ---
 
+`paper_reindex` 和 `paper_delete` 的应用与 REST 共用论文任务互斥边界：同篇已有活跃导入/重建任务，或目标在并发操作中已删除时，返回结构化 `CONFLICT`；默认 dry-run 仍可查看任务数量和影响范围。
+
 ## 6. 入站 URL 的安全闸（SSRF）
 
 `paper_import(url=...)` 与 REST 的 URL 导入**共用**同一个守卫（`app/services/net_guard.py`）：
@@ -316,9 +318,9 @@ paper_search(query="低功耗 SRAM 漏电", mode="hybrid")          # rerank 默
 | 主机解析 | 解析出的**每个** A/AAAA 记录都要通过校验（防 DNS 轮换绕过） |
 | 默认拒绝 | 回环（`127/8`、`::1`）、私网（`10/8`、`172.16/12`、`192.168/16`、`fc00::/7`）、link-local（`169.254/16`、`fe80::/10`，含云元数据 `169.254.169.254`）、`0.0.0.0`/`::`、多播/广播 |
 | 重定向 | **每一跳重新校验** |
+| 实际连接 | 传输层重新校验全部目标地址后连接 IP 字面量，保留原始 Host、HTTPS SNI 和证书校验；不使用环境 HTTP 代理，不跨域复用 IP 上的 TLS 连接 |
 | 白名单 | `INGEST_ALLOW_PRIVATE_HOSTS`（默认**空**）：主机名或 CIDR。**名字**条目整体信任（不再校验它解析出的地址 —— 否则名字白名单在 DNS 一变就失效）；**CIDR** 条目只放行地址 |
 | 落地 | `app/services/net_guard.py`；`ingestion_service.download_pdf` 用 `net_guard.open_stream`（`follow_redirects=False` 手工逐跳校验）；REST `/ingest` 与 MCP `paper_import` 都在**建作业前**先过闸（失败：REST 400 / MCP `SSRF_BLOCKED`）。重定向到内网、或被 DNS 改成内网，都会在下载那一步再被拦（此时按既有码记 `DOWNLOAD_FAILED`，因为作业错误码是 API 面、不新增） |
-| 实际连接 | 传输层重新校验全部目标地址后连接 IP 字面量，保留原始 Host、HTTPS SNI 和证书校验；不使用环境 HTTP 代理，不跨域复用 IP 上的 TLS 连接 |
 | 失败 | `SSRF_BLOCKED`（`retryable=false`，`hint` 指向该白名单变量） |
 
 > ⚠️ 这是对 **REST 既有行为**的加固：加闸之后，"从内网地址导入 PDF"必须显式写白名单。

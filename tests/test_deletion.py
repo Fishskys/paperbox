@@ -62,10 +62,11 @@ def env(monkeypatch):
         return paper
 
     monkeypatch.setattr(papers_api.papers, "get_paper", fake_get_paper)
-    monkeypatch.setattr(papers_api.opensearch, "delete_by_paper_id", fake_delete_chunks)
+    monkeypatch.setattr("app.search.opensearch.delete_by_paper_id", fake_delete_chunks)
     monkeypatch.setattr(papers_api.object_storage, "delete_prefix", fake_delete_prefix)
     monkeypatch.setattr(papers_api.papers, "soft_delete_paper", fake_soft_delete)
     monkeypatch.setattr(figure_service, "invalidate_for_purge", lambda *_: None)
+    monkeypatch.setattr("app.services.paper_tasks.require_idle", lambda session, identifier: state.paper)
     return state
 
 

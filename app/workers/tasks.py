@@ -636,6 +636,7 @@ def _run_pipeline(
 
         _advance_stage(session, job, STAGE_INDEXING, PROGRESS_INDEXING)
 
+        paper = paper_tasks.require_idle(session, paper.id, exclude_job_id=job.id)
         opensearch.ensure_index()
         opensearch.delete_by_paper_id(paper.id)
         rows_out = _index_rows(paper, rows, vectors)
@@ -650,7 +651,7 @@ def _run_pipeline(
         # a retry then starts from a clean, old-generation baseline. Vectors
         # are not stored in PostgreSQL, so "old index state" is unrecoverable
         # by design -- the paper simply reads as unindexed until the retry.
-        _restore_chunks(session, paper, previous_chunks)
+        _restore_chunks(session, paper, previous_chunks, job_id=job.id)
         raise
     _mark_indexed(session, paper, rows, now)
 
@@ -1139,7 +1140,7 @@ def _snapshot_chunks(session: Session, paper: Paper) -> list[dict]:
     return [{column: getattr(row, column) for column in _CHUNK_SNAPSHOT_COLUMNS} for row in rows]
 
 
-def _restore_chunks(session: Session, paper: Paper, snapshot: list[dict]) -> None:
+def _restore_chunks(session: Session, paper: Paper, snapshot: list[dict], *, job_id=None) -> None:
     """Best-effort return PostgreSQL to the pre-replace chunk state.
 
     Runs in the failure path of embedding/indexing: the new generation is
@@ -1150,6 +1151,8 @@ def _restore_chunks(session: Session, paper: Paper, snapshot: list[dict]) -> Non
     old baseline" and "evidence referencing dead chunk ids".
     """
     try:
+        session.rollback()
+        paper = paper_tasks.require_idle(session, paper.id, exclude_job_id=job_id)
         session.query(PaperChunk).filter(PaperChunk.paper_id == paper.id).delete(
             synchronize_session=False
         )
@@ -1287,7 +1290,7 @@ def _record_failure(session: Session, job_id: str, exc: Exception) -> None:
         ingest.mark_failed(session, job, failure.message, code=failure.code)
         if job.paper_id:
             paper = session.get(Paper, job.paper_id)
-            if paper is not None and (
+            if paper is not None and paper.deleted_at is None and (
                 not (job.payload or {}).get("target_paper_id")
                 or (job.payload or {}).get("attachment_stored")
             ):

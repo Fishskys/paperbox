@@ -254,8 +254,7 @@ class DeletePreviewData(BaseModel):
     chunks: int
     objects: int
     object_bytes: int = 0
-    #: Jobs still running for this paper -- deleting during a pipeline run is the
-    #: caller's decision, but it must be visible.
+    #: Jobs still running; active content jobs prevent applying the deletion.
     running_jobs: int = 0
     #: ``False`` on a dry run; ``True`` once the paper was actually soft-deleted.
     deleted: bool = False
