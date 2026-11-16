@@ -654,8 +654,8 @@ uv run python scripts/import_metadata.py tests/metadata/ieee_metadata_example.js
 uv run python scripts/import_metadata.py tests/metadata/ieee_metadata_example.jsonl --apply
 ```
 
-> 元数据改动**不会自动改变检索过滤结果**：过滤读的是索引里的元数据快照。
-> 只改元数据用 `uv run python scripts/refresh_index_metadata.py`（秒级）；要连向量一起重算才用 `reindex`。
+> 过滤读的是索引里的元数据快照。元数据修改和清空在同一数据库事务登记同步任务，后台自动更新快照，短暂延迟或索引不可用时会重试；不会重算正文和向量。
+> 手动补偿可运行 `uv run python scripts/refresh_index_metadata.py`；需要重新解析、切块或重算向量才用 `reindex`。
 
 ---
 
@@ -751,8 +751,7 @@ uv run python scripts/import_metadata.py tests/metadata/ieee_metadata_example.js
 ③ 确认索引别名指向正确（`uv run python scripts/create_index.py` 会回显当前索引与别名）。
 
 **Q6 改了元数据（PATCH / 导入 / 合并），按新值过滤却查不到？**
-过滤读的是索引里的**快照**，不会实时改变。只改元数据用
-`uv run python scripts/refresh_index_metadata.py`（秒级）；连向量一起重算才用 `reindex`（较慢）。
+过滤读的是索引里的**快照**，数据库提交后由后台自动同步，短暂延迟属正常。查看论文元数据响应中的 `index_sync` 状态；失败会保留任务重试，必要时用 `uv run python scripts/refresh_index_metadata.py` 手动补偿。只有重新解析、切块或重算向量才用 `reindex`（较慢）。
 
 **Q7 `facets` 里没有某个 venue，但它确实存在？**
 取值的 top-N 上限是 50 —— **上限之外是「没列」不是「没有」**。收窄过滤条件后再看。

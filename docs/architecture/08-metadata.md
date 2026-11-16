@@ -425,7 +425,7 @@ uv run python scripts/reconcile_pdf_metadata.py \
 | `GET /api/papers/{id}/metadata` | 当前值、字段账本、最近 100 条 `quality_decisions`、`index_sync` 状态 | `api/papers.py` 的 `get_paper_metadata()` |
 | `PATCH /api/papers/{id}/metadata` | 人工编辑（未知键进 `rejected`；改 `doi`/`arxiv_id` 会升级指纹） | |
 | `POST /api/papers/{id}/metadata/rollback` | 把某字段回滚到历史声明 | `patch_paper_metadata()` |
-| `POST /api/papers/{id}/reindex` | 让元数据改动进入检索过滤（配套，不是元数据端点） | |
+| `POST /api/papers/{id}/reindex` | 重新解析正文、切块并重算向量；普通元数据修改由 outbox 自动同步 | |
 
 单篇与全库 reextract 共用三层发现与质量合并；dry-run 在 SAVEPOINT 内执行相同规则后回滚，不写来源、审计或同步任务。两者都**不重解析正文、不重切块、不重嵌入**。`refresh_index=true` 提交后立即尝试快照同步，失败由后台重试；false 仅省略立即刷新，不关闭可靠的后台同步。响应增加 `quality_counts`、`index_pending`；`index_documents` 表示此次立即更新的文档数。
 
@@ -520,7 +520,7 @@ CLI 参数（非配置）：`backfill_metadata.py --dry-run/--limit`、`import_m
 - **自动合并重复论文**：重复只被报告（`backfill_metadata.py` 的 `duplicate_identifiers`），由人决定。
 - **`author_identifiers`**：作者只存名字，IEEE 的作者 id 丢弃。
 - **venue 别名消歧**：只做 `normalize_text` 级归一化（`venue_service.py`）。
-- **改元数据自动 reindex**：需要显式 `POST /api/papers/{id}/reindex`。
+- **自动重算正文与向量**：普通元数据修改自动同步索引快照，不触发重新解析、切块或嵌入；完整重建需显式 `POST /api/papers/{id}/reindex`。
 - **回填调度**：`backfill_metadata.py` 是一次性幂等脚本，没有增量调度。
 
 **已知行为（不是缺陷，读代码时会撞上）**：

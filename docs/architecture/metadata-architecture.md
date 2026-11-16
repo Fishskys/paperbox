@@ -152,7 +152,7 @@ papers（论文实体）──1:N── paper_sources（来源记录）──1:N
 | 结构化元数据当前值、来源记录、provenance、标识符、venue/edition、标签 | **PostgreSQL** | 唯一事实源；需要唯一约束、索引、事务 |
 | 来源原始快照 `raw` | **PG 的 JSONB 列** | 体量小（IEEE 一条 ≈8KB，1000 条 ≈8MB）、可用 `jsonb` 操作符查询、**不污染检索索引** |
 | PDF 原件（多来源各一份） | **MinIO** | 二进制、大、需要流式与 sha256 去重 |
-| 可检索文本 + 向量 | **OpenSearch** | 只放 chunk（文本 + 向量），**不放元数据快照** |
+| 可检索文本 + 向量 + 过滤字段快照 | **OpenSearch** | chunk 保存用于过滤和展示的元数据快照；PostgreSQL 仍为元数据事实源，事务 outbox 驱动快照同步 |
 
 ---
 
@@ -242,7 +242,7 @@ PDF 内嵌标识符与正文提取一样是内部证据，身份判断须有兼�
 | `POST /api/metadata/apply`（可选批量） | 从报告文件批量应用人工决定（`mode:"overwrite"`, `fields:[…]`） |
 
 **`manual` 是唯一不受 R2 约束的来源**（人工意志优先），但仍写 provenance，因此仍可回滚。
-**元数据改动后要经 `POST /api/papers/{id}/reindex` 才能进检索过滤字段**（过滤字段在 chunk 文档上）。
+字段变更在同一事务登记 `metadata_index_updates`，后台自动同步 chunk 文档中的展示和过滤快照，失败保留任务重试。清空元数据也走该流程；无需重算向量。手动补偿使用 `scripts/refresh_index_metadata.py`，只有需要重新解析、切块或重算向量时才使用 `POST /api/papers/{id}/reindex`。完整同步契约见[元数据层](08-metadata.md#49-元数据如何传播到检索与读接口)。
 
 ---
 
