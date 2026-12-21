@@ -51,11 +51,12 @@ export default function Reader() {
   const revision = useCredentialRevision();
   const headers = useAuthHeaders();
   const { message } = App.useApp();
+  const [metadataRefresh, setMetadataRefresh] = useState(0);
   const {
     data: paper,
     error,
     loading,
-  } = useResource<Paper>(`/api/papers/${encodeURIComponent(paperId)}`);
+  } = useResource<Paper>(`/api/papers/${encodeURIComponent(paperId)}`, metadataRefresh);
   const [pages, setPages] = useState(0);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pdfError, setPdfError] = useState("");
@@ -133,7 +134,7 @@ export default function Reader() {
             else navigate(from);
           }}
         />
-        <h1>{paper?.title || "阅读"}</h1>
+        <h1 title={paper?.title}>{paper?.title || "阅读"}</h1>
       </div>
       <div className="reader-toolbar">
         <div className="inline">
@@ -203,7 +204,7 @@ export default function Reader() {
           </Tooltip>
         </div>
       </div>
-      {error && <Failure message={error} />}
+      {error && <Failure message={error} retry={() => setMetadataRefresh(v => v + 1)} />}
       {loading && <Skeleton active />}
       {pdfError && (
         <Failure

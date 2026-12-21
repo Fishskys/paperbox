@@ -517,8 +517,9 @@ h1 {
 }
 .list-toolbar {
   display: flex;
-  gap: 12px;
-  margin-bottom: 24px;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  margin-bottom: 12px;
 }
 .list-toolbar > .ant-input-group-wrapper {
   max-width: 320px;
@@ -529,7 +530,7 @@ h1 {
 .active-paper-filters { margin-bottom: 16px; }
 .catalog-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
 .catalog-filters .catalog-tag { flex: 1 1 191px; min-width: 0; max-width: 100%; }
-.catalog-filters .catalog-venue { width: 650px; max-width: 100%; }
+.catalog-filters .catalog-venue { flex: 3 1 270px; min-width: 0; max-width: 100%; }
 .catalog-filters .catalog-type { width: 130px; }
 .catalog-years { display: flex; gap: 12px; max-width: 100%; }
 .catalog-years .ant-input-number { width: 114px; min-width: 0; }
@@ -543,9 +544,9 @@ h1 {
 }
 .management-status { margin-bottom: 8px; min-width: 0; }
 .management-paper-details { overflow-wrap: anywhere; }
-.data-table .ant-table {
-  background: transparent;
-}
+.data-table .ant-table { background: var(--surface); }
+.paper-cell { overflow-wrap: anywhere; }
+.paper-cell .paper-title-button { color: var(--text); font-weight: 550; }
 .paper-cell a {
   color: var(--text);
   font-weight: 550;
@@ -563,8 +564,8 @@ h1 {
   overflow-wrap: anywhere;
 }
 .paper-info h2 {
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 600;
   line-height: 1.55;
   margin: 0 0 20px;
 }
@@ -582,8 +583,8 @@ h1 {
 .paper-info section,
 .paper-info-actions {
   border-top: 1px solid var(--border);
-  padding-top: 22px;
-  margin-top: 22px;
+  padding-top: 16px;
+  margin-top: 16px;
 }
 .paper-info dl,
 .paper-info dd {
@@ -650,7 +651,7 @@ h1 {
   margin: 5px 0 0;
 }
 .import-workspace {
-  margin-top: 26px;
+  margin-top: 18px;
 }
 .upload-mark {
   color: var(--accent);
@@ -662,8 +663,8 @@ h1 {
   margin-bottom: 8px;
 }
 .import-workspace .ant-upload-drag {
-  border-color: var(--border);
-  border-radius: 6px;
+  border-color: var(--control-border);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 .import-workspace .ant-upload-drag p.muted {
@@ -807,9 +808,9 @@ h1 {
 .data-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 30px;
-  padding: 24px 0;
-  font-size: 13px;
+  gap: 6px 18px;
+  padding: 10px 0 14px;
+  font-size: 12px;
   color: var(--muted);
 }
 .data-summary strong {
@@ -827,7 +828,7 @@ h1 {
   min-width: 0;
 }
 .reader-title {
-  padding: 14px 20px;
+  padding: 9px 20px;
   display: flex;
   gap: 13px;
   align-items: center;
@@ -855,6 +856,9 @@ h1 {
 .reader-toolbar .ant-input-number {
   width: 57px;
 }
+.reader-toolbar .ant-btn-icon-only, .reader-title .ant-btn { background: transparent; border-color: transparent; box-shadow: none; }
+.reader-toolbar .ant-btn-icon-only:enabled:hover, .reader-title .ant-btn:hover { background: var(--hover); }
+.reader-zoom > span { width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .reader-toolbar .inline > span {
   font-size: 12px;
 }
@@ -870,7 +874,7 @@ h1 {
   margin: 0 auto;
 }
 .react-pdf__Page {
-  box-shadow: 0 2px 9px #00000013;
+  box-shadow: 0 2px 9px var(--shadow);
 }
 .pdf-pages {
   display: flex;
@@ -880,7 +884,8 @@ h1 {
 }
 .pdf-sheet {
   flex-shrink: 0;
-  background: white;
+  background: var(--document);
+  color-scheme: light;
   overflow: hidden;
 }
 .pdf-viewport {
@@ -985,7 +990,7 @@ h1 {
 .thumbnail-placeholder { width: 125px; height: 165px; background: var(--bg); }
 .pdf-text-match { width: 100%; text-align: left; padding: 12px 0; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--text); cursor: pointer; }
 .pdf-text-match span { display: block; overflow-wrap: anywhere; margin-top: 6px; line-height: 1.5; }
-.pdf-sheet mark { background: #ffd867; color: #202020; }
+.pdf-sheet mark { background: var(--highlight); color: var(--ink); }
 .paper-figure { margin: 18px 0; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
 .paper-figure figcaption { overflow-wrap: anywhere; }
-.figure-preview { display: block; max-width: 100%; height: auto; background: white; }
+.figure-preview { display: block; max-width: 100%; height: auto; background: var(--document); }

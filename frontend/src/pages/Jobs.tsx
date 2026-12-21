@@ -167,7 +167,7 @@ export default function Jobs() {
           }}
         />
       </div>
-      {queue.error && <Failure message={`队列状态：${queue.error}`} />}
+      {queue.error && <Failure message={`队列状态：${queue.error}`} retry={() => setRefresh(v => v + 1)} />}
       {queue.data && !queue.error && (
         <div className="data-summary" aria-label="任务队列状态">
           <span>运行中 <strong>{queue.data.running}</strong></span>
@@ -294,8 +294,9 @@ export default function Jobs() {
           setParams(next);
         }}
       >
-        {detail.error && <Failure message={detail.error} />}
-        {detail.data && (
+        {detail.loading && !detail.data && <p role="status">正在加载任务详情…</p>}
+        {detail.error && <Failure message={detail.error} retry={() => setRefresh(v => v + 1)} />}
+        {detail.data && detail.data.job_id === params.get("job") && (
           <div className="paper-info">
             <h3>任务 ID</h3>
             <p>{detail.data.job_id}</p>

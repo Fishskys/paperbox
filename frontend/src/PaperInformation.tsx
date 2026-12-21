@@ -25,7 +25,7 @@ export default function PaperInformation({ paper, actions }: { paper: Paper; act
         {paper.volume && <div><dt>卷号</dt><dd>{paper.volume}</dd></div>}
         {paper.issue && <div><dt>期号</dt><dd>{paper.issue}</dd></div>}
         {paper.pages && <div><dt>页码</dt><dd>{paper.pages}</dd></div>}
-        <div className="paper-info-wide"><dt>DOI</dt><dd>{paper.doi || "未标注"}</dd></div>
+        <div className="paper-info-wide"><dt>DOI</dt><dd>{paper.doi ? <code>{paper.doi}</code> : "未标注"}</dd></div>
       </dl>
     </section>
     <section aria-label="摘要"><h3>摘要</h3><p>{paper.abstract || "暂无摘要"}</p></section>

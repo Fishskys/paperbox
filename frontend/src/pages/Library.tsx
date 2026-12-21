@@ -195,7 +195,7 @@ export default function Library({
                     {paper.title || "未命名论文"}
                   </Button>
                 )}
-                <p>{paper.authors.slice(0, 4).join(" · ") || "作者未标注"}</p>
+                <p title={paper.authors.join(" · ")}>{paper.authors.slice(0, 4).join(" · ") || "作者未标注"}{paper.authors.length > 4 && ` 等 ${paper.authors.length} 位作者`}</p>
                 {!conventional && <p className="management-paper-details">{[paper.year, paper.venue, paper.doi].filter(Boolean).join(" · ")}</p>}
               </div>
             ),
