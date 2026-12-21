@@ -3,7 +3,16 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#147d73" />
+    <script>
+      let preference = 'system';
+      try { preference = localStorage.getItem('paperbox:theme'); } catch {}
+      const root = document.documentElement;
+      root.dataset.appearance = ['light', 'dark'].includes(preference) ? preference : 'system';
+      root.dataset.theme = root.dataset.appearance === 'system'
+        ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+        : root.dataset.appearance;
+    </script>
+    <link rel="stylesheet" href="/src/tokens.css" />
     <title>Paperbox · 论文工作台</title>
   </head>
   <body>

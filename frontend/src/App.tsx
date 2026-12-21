@@ -8,7 +8,6 @@ import {
   Modal,
   Radio,
   Tooltip,
-  theme,
 } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import {
@@ -24,7 +23,8 @@ import {
   Files,
   PanelLeft,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useState } from "react";
+import { useAppearance } from "./appearance";
 import {
   createBrowserRouter,
   RouterProvider,
@@ -120,26 +120,11 @@ function Workspace() {
   const [navigationState, setNavigationState] = useState<{ revision: number; expanded: string[] }>({ revision, expanded: [] });
   const [mobile, setMobile] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [appearance, setAppearance] = useState(
-    () => localStorage.getItem("paperbox:theme") || "light",
-  );
-  const [systemDark, setSystemDark] = useState(
-    window.matchMedia("(prefers-color-scheme: dark)").matches,
-  );
+  const { appearance, change, config } = useAppearance();
   const [apiKey, setApiKey] = useState("");
   const [keyChanged, setKeyChanged] = useState(false);
   const connection = useConnection();
   const location = useLocation();
-  const dark = appearance === "dark" || (appearance === "system" && systemDark);
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const update = () => setSystemDark(media.matches);
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-  useEffect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
-  }, [dark]);
   const expanded = navigationState.revision === revision ? navigationState.expanded : [];
   function toggleSidebar() {
     setCollapsed(value => !value);
@@ -218,46 +203,7 @@ function Workspace() {
   return (
     <ConfigProvider
       locale={zhCN}
-      theme={{
-        algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
-        token: {
-          colorPrimary: dark ? "#67c5b0" : "#116e65",
-          colorLink: dark ? "#67c5b0" : "#116e65",
-          colorText: dark ? "#e1e8e7" : "#243136",
-          colorTextSecondary: dark ? "#b4c2bf" : "#536269",
-          colorTextTertiary: dark ? "#b4c2bf" : "#536269",
-          colorTextQuaternary: dark ? "#b4c2bf" : "#536269",
-          colorTextPlaceholder: dark ? "#b4c2bf" : "#536269",
-          colorBorder: dark ? "#839792" : "#7b8b91",
-          colorBgContainer: dark ? "#202526" : "#ffffff",
-          colorBgElevated: dark ? "#202526" : "#ffffff",
-          colorBgLayout: dark ? "#171c1d" : "#f6f8f9",
-          colorPrimaryHover: dark ? "#83d5c3" : "#0d6159",
-          colorPrimaryActive: dark ? "#55b5a0" : "#09574f",
-          colorPrimaryText: dark ? "#67c5b0" : "#116e65",
-          colorPrimaryTextHover: dark ? "#83d5c3" : "#0d6159",
-          colorPrimaryTextActive: dark ? "#55b5a0" : "#09574f",
-          colorTextLightSolid: dark ? "#172724" : "#ffffff",
-          colorSuccessText: dark ? "#9ed8a9" : "#286238",
-          colorWarningText: dark ? "#f1cb7b" : "#795015",
-          colorErrorText: dark ? "#ffb4b0" : "#a12b32",
-          colorInfoText: dark ? "#a4ceff" : "#235b96",
-          borderRadius: 6,
-          fontSize: 14,
-          fontFamily:
-            'Inter, system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif',
-        },
-        components: {
-          Tag: {
-            colorSuccess: dark ? "#9ed8a9" : "#286238",
-            colorWarning: dark ? "#f1cb7b" : "#795015",
-            colorError: dark ? "#ffb4b0" : "#a12b32",
-            colorInfo: dark ? "#a4ceff" : "#235b96",
-          },
-          // Tooltip surfaces remain dark in either appearance.
-          Tooltip: { colorTextLightSolid: "#ffffff" },
-        },
-      }}
+      theme={config}
     >
       <AntApp>
           <div className={`workspace ${collapsed ? "sidebar-collapsed" : ""}`}>
@@ -372,6 +318,21 @@ function Workspace() {
           destroyOnHidden
         >
           <Form layout="vertical">
+            <Form.Item label="外观 · 即时生效">
+              <Radio.Group
+                aria-label="外观"
+                optionType="button"
+                value={appearance}
+                options={[
+                  { label: "跟随系统", value: "system" },
+                  { label: "浅色", value: "light" },
+                  { label: "深色", value: "dark" },
+                ]}
+                onChange={e => change(e.target.value)}
+              />
+            </Form.Item>
+            <section className="settings-section">
+            <h3>服务连接</h3>
             <p className="muted">
               当前权限：
               {context
@@ -399,20 +360,8 @@ function Workspace() {
                 清除凭证
               </Button>
             </Form.Item>
-            <Form.Item label="外观">
-              <Radio.Group
-                value={appearance}
-                options={[
-                  { label: "浅色", value: "light" },
-                  { label: "深色", value: "dark" },
-                  { label: "跟随系统", value: "system" },
-                ]}
-                onChange={(e) => {
-                  setAppearance(e.target.value);
-                  localStorage.setItem("paperbox:theme", e.target.value);
-                }}
-              />
-            </Form.Item>
+            {keyChanged && <span role="status">{apiKey.trim() ? "凭证更改尚未应用" : "应用后将清除凭证"}</span>}
+            </section>
           </Form>
         </Modal>
       </AntApp>

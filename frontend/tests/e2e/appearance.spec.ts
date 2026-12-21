@@ -4,10 +4,10 @@ import { contrastFailures } from "./contrast";
 const paper = { paper_id: "appearance-paper", title: "A precision timing converter", authors: ["Alice Chen", "Bob Li"], year: 2020, venue: "IEEE Journal of Solid-State Circuits", doi: "10.1234/timing", abstract: "A converter with calibrated resolution.", status: "AWAITING_FILE", files: [] };
 
 for (const appearance of ["light", "dark"]) {
-  for (const width of [1440, 390]) {
+  for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [390, 844]]) {
     test(`${appearance} pages have readable information at ${width}px`, async ({ page }, testInfo) => {
       test.setTimeout(90000);
-      await page.setViewportSize({ width, height: 900 });
+      await page.setViewportSize({ width, height });
       await page.addInitScript(value => localStorage.setItem("paperbox:theme", value), appearance);
       await page.route("**/api/**", route => {
         const path = new URL(route.request().url()).pathname;
@@ -34,6 +34,9 @@ for (const appearance of ["light", "dark"]) {
         // Finish component entrance transitions before sampling computed colors.
         await page.addStyleTag({ content: "*, *::before, *::after { animation: none !important; transition: none !important; }" });
         results[path] = await contrastFailures(page);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        if (overflow > 0) results[path].push(`overflow: ${overflow}px`);
+        await page.screenshot({ path: testInfo.outputPath(`${path.replace(/[^\w-]/g, "-")}.png`) });
         if (path === "/search/standard") {
           await page.getByRole("button", { name: `论文信息 ${paper.title}` }).click();
           await expect(page.getByRole("dialog")).toBeVisible();
