@@ -192,7 +192,7 @@ function Workspace() {
           })}
       </div>
       {!inDrawer && <div className="sidebar-bottom">
-        {desktop && settingsButton}
+        {desktop && !compact && settingsButton}
         <Tooltip title={collapsed ? "展开侧栏" : "收起侧栏"} placement="right">
           <Button className="desktop-toggle" aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
             aria-expanded={!collapsed} type="text" icon={<PanelLeft size={20} />} onClick={toggleSidebar} />
@@ -201,7 +201,7 @@ function Workspace() {
     </>
   );
   const connectionText = connection === "online" ? "API 已连接" : connection === "offline" ? "API 不可达" : "等待连接";
-  const connectionContent = <><Circle size={9} fill="currentColor" aria-hidden="true" className={`connection-${connection}`} /><span>{connectionText}</span></>;
+  const connectionContent = <><Circle size={12} fill="currentColor" aria-hidden="true" className={`connection-${connection}`} /><span>{connectionText}</span></>;
   const current = location.pathname.startsWith("/reading/papers/")
     ? "阅读"
     : groups.flatMap((g) => g.items).find((i) => i.path === location.pathname)

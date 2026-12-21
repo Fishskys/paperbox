@@ -32,6 +32,10 @@ for (const theme of ["light", "dark"]) {
     await expect(sidebar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     const connection = page.locator(".topbar .connection");
     await expect(connection).toHaveText("API 已连接");
+    await expect(connection.locator("svg")).toHaveCSS("width", "12px");
+    const tracks = await page.locator(".search-options .ant-switch").evaluateAll(items =>
+      items.map(item => Number(getComputedStyle(item).backgroundColor.match(/\d+/)?.[0])));
+    expect(Math.abs(tracks[0] - tracks[2])).toBeGreaterThan(100);
     await expect(settings).toBeVisible();
     const statusBox = (await connection.boundingBox())!;
     const settingsBox = (await settings.boundingBox())!;
@@ -45,6 +49,9 @@ for (const theme of ["light", "dark"]) {
     await expect(search).toHaveAttribute("aria-expanded", "true");
     await sidebar.getByRole("link", { name: "常规检索", exact: true }).click();
     await expect(page.getByRole("heading", { name: "常规检索", exact: true })).toBeVisible();
+    const rows = await page.locator(".catalog-toolbar > *").evaluateAll(items => items.map(item => item.getBoundingClientRect().y));
+    expect(rows).toHaveLength(3);
+    expect(new Set(rows).size).toBe(1);
     await expandNavigation(page, "导入");
     await expandNavigation(page, "系统管理");
     const collapse = sidebar.getByRole("button", { name: "收起侧栏", exact: true });
@@ -53,13 +60,16 @@ for (const theme of ["light", "dark"]) {
     expect(box.x).toBeGreaterThanOrEqual(settingsBox.x + settingsBox.width);
     expect(box.y).toBe(settingsBox.y);
     expect(box.y).toBeGreaterThan(820);
+    const brand = sidebar.locator(".brand-icon");
+    const initialBox = await brand.boundingBox();
     await collapse.click();
     await expect(page.locator(".workspace")).toHaveClass(/sidebar-collapsed/);
     await expect(sidebar.locator(".nav-item:visible")).toHaveCount(0);
     await expect(sidebar.locator(".nav-group-label:visible")).toHaveCount(0);
     await expect(sidebar.locator(".nav-group-chevron:visible")).toHaveCount(0);
     await expect(sidebar).toHaveCSS("width", "64px");
-    await expect(settings).toBeVisible();
+    await expect(settings).toHaveCount(0);
+    expect(await brand.boundingBox()).toEqual(initialBox);
     expect(await sidebar.locator(".sidebar-bottom").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await groups.evaluateAll(items => items.every(item => item.getAttribute("aria-expanded") === "false"))).toBe(true);
     await sidebar.getByRole("button", { name: "阅读", exact: true }).hover();
@@ -71,6 +81,9 @@ for (const theme of ["light", "dark"]) {
     await expect(search).toHaveAttribute("aria-expanded", "false");
     await sidebar.getByRole("button", { name: "收起侧栏", exact: true }).click();
     await sidebar.getByRole("button", { name: "展开侧栏", exact: true }).click();
+    await expect(settings).toBeVisible();
+    await expect(sidebar).toHaveCSS("width", "168px");
+    expect(await brand.boundingBox()).toEqual(initialBox);
     await expect(sidebar.locator(".nav-item:visible")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("expanded.png"), fullPage: true });
     await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}" });

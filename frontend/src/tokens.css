@@ -28,6 +28,9 @@
   --hover: #dedede;
   --disabled: #787878;
   --success: #246645;
+  --online: #007a34;
+  --switch-off: #c6c6c6;
+  --switch-off-hover: #ababab;
   --danger: #a12b32;
   --warning: #795015;
   --info: var(--secondary);
@@ -68,6 +71,9 @@
   --hover: #363636;
   --disabled: #858585;
   --success: #9ed8b7;
+  --online: #41ed87;
+  --switch-off: #606060;
+  --switch-off-hover: #787878;
   --danger: #ffb4b0;
   --warning: #f1cb7b;
   --shadow: #00000042;

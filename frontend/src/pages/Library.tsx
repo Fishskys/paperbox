@@ -93,7 +93,7 @@ export default function Library({
       />
       {!conventional && <Tabs className="management-status" activeKey={params.get("status") || "all"} items={statuses}
         onChange={(value) => filter("status", value === "all" ? "" : value)} />}
-      <div className="list-toolbar">
+      <div className={conventional ? "catalog-toolbar" : "list-toolbar"}>
         <Select aria-label={conventional ? "检索字段" : "定位字段"} value={params.get("scope") || (conventional ? "all" : "title")}
           options={(conventional ? [["all", "全部元数据"], ["title", "标题"], ["authors", "作者"], ["venue", "期刊 / 会议"], ["doi", "DOI"], ["arxiv_id", "arXiv ID"], ["abstract", "摘要"]] : [["title", "标题"], ["doi", "DOI"], ["authors", "作者"]]).map(([value, label]) => ({ value, label }))}
           onChange={(value) => filter("scope", value)} />

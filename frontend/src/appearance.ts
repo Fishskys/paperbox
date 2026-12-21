@@ -41,6 +41,7 @@ function apply(appearance: string) {
     components: {
       Tag: status, Tooltip: { colorTextLightSolid: token("tooltip-text") },
       Button: { fontWeight: medium, primaryShadow: "none", defaultShadow: "none" },
+      Switch: { colorTextQuaternary: token("switch-off"), colorTextTertiary: token("switch-off-hover"), handleBg: token("on-accent") },
       Segmented: { itemSelectedBg: accent, itemSelectedColor: token("on-accent"), trackBg: token("hover") },
       Select: { optionSelectedBg: token("selected"), optionSelectedColor: token("text") },
       Table: { headerBg: token("bg"), headerColor: muted, rowHoverBg: token("hover"), cellPaddingBlock: 12 },
