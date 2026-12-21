@@ -49,6 +49,7 @@ export default function Search() {
   const [state, setState] = useState<{
     data?: SearchResponse;
     error?: string;
+    requestFailed?: boolean;
     loading: boolean;
   }>({ loading: false });
   const [refresh, setRefresh] = useState(0);
@@ -92,7 +93,7 @@ export default function Search() {
         })
         .catch((error: unknown) => {
           if (!controller.signal.aborted)
-            setState({ error: errorMessage(error), loading: false });
+            setState({ error: errorMessage(error), loading: false, requestFailed: true });
         });
     } catch (error) {
       setState({ error: errorMessage(error), loading: false });
@@ -243,7 +244,7 @@ export default function Search() {
         />
       </form>
       {state.error && (
-        <Failure message={state.error} retry={submit} />
+        <Failure message={state.error} retry={state.requestFailed ? () => setRefresh(v => v + 1) : submit} />
       )}
       {state.loading && (
         <div className="results">

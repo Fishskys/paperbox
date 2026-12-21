@@ -99,6 +99,12 @@ test("result inspection follows selection, retries and preserves server ranking"
   await page.getByText("相关性优先", { exact: true }).click();
   await page.getByText("本页年份降序", { exact: true }).click();
   await expect(page.locator(".result-title a").first()).toHaveText("Paper 2024");
+  await expect(panel.getByRole("button", { name: "上一篇" })).toBeDisabled();
+  await panel.getByRole("button", { name: "下一篇" }).click();
+  await expect(panel).toContainText("Abstract 2021");
+  await expect(panel.getByRole("button", { name: "下一篇" })).toBeDisabled();
+  await panel.getByRole("button", { name: "上一篇" }).click();
+  await expect(panel).toContainText("Abstract 2024");
   await panel.getByLabel("关闭论文信息").click();
   await expect(panel).toHaveCount(0);
 });

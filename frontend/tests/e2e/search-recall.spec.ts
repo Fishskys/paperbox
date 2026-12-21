@@ -1,5 +1,18 @@
 import { expect, test } from "./fixtures";
 
+test("retry replays the failed page with its submitted filters", async ({ page }) => {
+  const requests: Record<string, unknown>[] = [];
+  await page.route("**/api/search", route => {
+    requests.push(route.request().postDataJSON());
+    return requests.length === 1 ? route.fulfill({ status: 503, json: {} }) :
+      route.fulfill({ json: { total: 0, took_ms: 2, results: [] } });
+  });
+  await page.goto("/search?q=clock&recall_k=30&top_k=10&page=2&doi=10.1234/test");
+  await page.getByRole("button", { name: /重\s*试/ }).click();
+  await expect(page.getByText("没有匹配的论文")).toBeVisible();
+  expect(requests[1]).toEqual(requests[0]);
+});
+
 test("pagination uses submitted page size until a new search is submitted", async ({ page }) => {
   const requests: Record<string, unknown>[] = [];
   await page.route("**/api/search", (route) => {

@@ -1,5 +1,5 @@
 import { Button, Collapse, Drawer, Grid, Select, Skeleton, Tooltip } from "antd";
-import { ArrowUpRight, BookOpen, PanelRightOpen, X } from "lucide-react";
+import { ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, PanelRightOpen, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Blank, Failure } from "./components";
@@ -39,6 +39,14 @@ export default function DiscoveryList({ papers, saveScroll }: {
   const location = useLocation();
   const source = { state: { from: location.pathname + location.search }, onClick: saveScroll };
   const ordered = sort === "rank" ? papers : [...papers].sort((a, b) => (b.year || 0) - (a.year || 0));
+  const index = ordered.findIndex(paper => paper.paper_id === selected);
+  const steps = <div className="inline inspector-steps">
+    <Tooltip title="上一篇"><Button type="text" aria-label="上一篇" icon={<ChevronLeft size={16} />}
+      disabled={index <= 0} onClick={() => select(ordered[index - 1].paper_id)} /></Tooltip>
+    <span aria-live="polite">{index + 1} / {ordered.length}</span>
+    <Tooltip title="下一篇"><Button type="text" aria-label="下一篇" icon={<ChevronRight size={16} />}
+      disabled={index >= ordered.length - 1} onClick={() => select(ordered[index + 1].paper_id)} /></Tooltip>
+  </div>;
   const close = () => select(undefined);
   return <>
     {saveScroll && <div className="discovery-heading"><h2>检索结果</h2>
@@ -79,10 +87,12 @@ export default function DiscoveryList({ papers, saveScroll }: {
           </article>;
         })}
       </div>
-      {selected && (desktop ? <aside className="inspector" aria-label="论文信息" key={selected}>
-        <div className="discovery-heading"><h2>论文信息</h2><Button type="text" aria-label="关闭论文信息" icon={<X size={17} />} onClick={close} /></div>
-        <Inspector id={selected} />
-      </aside> : <Drawer title="论文信息" open onClose={close}><Inspector key={selected} id={selected} /></Drawer>)}
+      {selected && index >= 0 && (desktop ? <aside className="inspector" aria-label="论文信息">
+        <div className="discovery-heading"><h2>论文信息</h2>{steps}<Button type="text" aria-label="关闭论文信息" icon={<X size={17} />} onClick={close} /></div>
+        <div className="inspector-body" key={selected}><Inspector id={selected} /></div>
+      </aside> : <Drawer title="论文信息" extra={steps} open onClose={close}>
+        <Inspector key={selected} id={selected} />
+      </Drawer>)}
     </div>
   </>;
 }
