@@ -9,8 +9,17 @@ for (const theme of ["light", "dark"]) {
     await page.goto("/search");
     const sidebar = page.locator(".sidebar");
     const groups = sidebar.locator(".nav-group-title");
+    await expect(sidebar).toHaveCSS("width", "168px");
     await expect(sidebar.getByRole("link", { name: "Paperbox 首页", exact: true })).toHaveAttribute("href", "/search/standard");
     await expect(groups).toHaveCount(5);
+    await expect(groups.first()).toHaveCSS("font-weight", "500");
+    await expect(groups.first()).toHaveCSS("border-radius", "8px");
+    await expect(page.locator("main h1")).toHaveCSS("font-weight", "600");
+    await expect(page.locator(".search-row button.ant-btn-primary")).toHaveCSS("font-weight", "500");
+    await groups.nth(1).hover();
+    const fills = await groups.evaluateAll(items => items.slice(0, 2).map(item => getComputedStyle(item).backgroundColor));
+    expect(fills[0]).not.toBe(fills[1]);
+    for (const fill of fills) expect(fill).toMatch(/^rgb\((\d+), \1, \1\)$/);
     expect(await groups.evaluateAll(items => items.every(item => item.getAttribute("aria-expanded") === "false"))).toBe(true);
     await expect(sidebar.locator(".nav-item:visible")).toHaveCount(0);
     await expect(sidebar.locator(".nav-dot")).toHaveCount(0);
@@ -112,7 +121,7 @@ test("navigation animates height and width and respects reduced motion", async (
   await expect(menu).toHaveAttribute("inert", "");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await sidebar.getByRole("button", { name: "展开侧栏", exact: true }).click();
-  expect(await sidebar.evaluate(el => el.getBoundingClientRect().width)).toBe(224);
+  expect(await sidebar.evaluate(el => el.getBoundingClientRect().width)).toBe(168);
   await expandNavigation(page, "检索");
   expect(await menu.evaluate(el => getComputedStyle(el).transitionDuration)).toBe("0s");
   await expect(sidebar.getByRole("link", { name: "常规检索", exact: true })).toBeVisible();

@@ -9,7 +9,7 @@ import type { SystemLogEntry, SystemLogs } from "../observability-contracts";
 
 const base = "/api/admin/observability/logs";
 type Filters = { level?: string; logger?: string; q?: string; request_id?: string; since?: string; until?: string };
-const colors: Record<string, string> = { DEBUG: "default", INFO: "blue", WARNING: "warning", ERROR: "error", CRITICAL: "error" };
+const colors: Record<string, string> = { DEBUG: "default", INFO: "default", WARNING: "warning", ERROR: "error", CRITICAL: "error" };
 
 export default function SystemLogsPage() {
   const [form] = Form.useForm<Filters>();

@@ -12,12 +12,18 @@ function apply(appearance: string) {
   const style = getComputedStyle(root);
   const token = (name: string) => style.getPropertyValue(`--${name}`).trim();
   const accent = token("accent"), muted = token("muted");
+  const medium = Number(token("medium"));
   const status = { colorSuccess: token("success"), colorError: token("danger"),
     colorWarning: token("warning"), colorInfo: token("info") };
   const config: ThemeConfig = {
     algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
     token: {
       colorPrimary: accent, colorLink: accent, colorPrimaryText: accent,
+      colorInfo: accent, colorInfoBg: token("surface"), colorInfoBorder: token("border"),
+      colorLinkHover: token("accent-hover"), colorLinkActive: token("accent-active"),
+      colorPrimaryBg: token("selected"), colorPrimaryBgHover: token("hover"),
+      colorPrimaryBorder: token("control-border"), colorPrimaryBorderHover: token("accent-hover"),
+      controlOutline: token("border"), controlItemBgActiveHover: token("selected"),
       colorPrimaryHover: token("accent-hover"), colorPrimaryActive: token("accent-active"),
       colorPrimaryTextHover: token("accent-hover"), colorPrimaryTextActive: token("accent-active"),
       colorText: token("text"), colorTextSecondary: token("secondary"), colorTextTertiary: muted,
@@ -28,11 +34,15 @@ function apply(appearance: string) {
       controlItemBgHover: token("hover"), controlItemBgActive: token("selected"),
       colorSuccessText: status.colorSuccess, colorWarningText: status.colorWarning,
       colorErrorText: status.colorError, colorInfoText: status.colorInfo,
-      borderRadius: parseFloat(token("radius")), fontFamily: token("font"), fontFamilyCode: token("mono"),
+      borderRadius: parseFloat(token("radius")), borderRadiusSM: parseFloat(token("radius-sm")),
+      borderRadiusLG: parseFloat(token("radius-lg")), fontWeightStrong: Number(token("semibold")),
+      fontFamily: token("font"), fontFamilyCode: token("mono"),
     },
     components: {
       Tag: status, Tooltip: { colorTextLightSolid: token("tooltip-text") },
-      Button: { primaryShadow: "none", defaultShadow: "none" },
+      Button: { fontWeight: medium, primaryShadow: "none", defaultShadow: "none" },
+      Segmented: { itemSelectedBg: accent, itemSelectedColor: token("on-accent"), trackBg: token("hover") },
+      Select: { optionSelectedBg: token("selected"), optionSelectedColor: token("text") },
       Table: { headerBg: token("bg"), headerColor: muted, rowHoverBg: token("hover"), cellPaddingBlock: 12 },
     },
   };

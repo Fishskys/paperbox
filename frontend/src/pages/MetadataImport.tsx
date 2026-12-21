@@ -201,7 +201,7 @@ function MetadataUpload({ onReview }: { onReview: () => void }) {
         <>
           <div className="section-heading">
             <h2>{report.dry_run ? "导入预览" : "导入报告"}</h2>
-            <Tag color={report.dry_run ? "blue" : "success"}>
+            <Tag color={report.dry_run ? "default" : "success"}>
               {report.dry_run ? "未写入" : "已处理"}
             </Tag>
             <Tag>{report.format}</Tag>
