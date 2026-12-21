@@ -7,21 +7,21 @@ import {
   Select,
   Skeleton,
   Switch,
-  Tag,
+  Segmented,
 } from "antd";
 import {
-  ArrowUpRight,
-  FileText,
+  History,
   Search as SearchIcon,
   SlidersHorizontal,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import DiscoveryList, { RecentPapers } from "../DiscoveryList";
 import { errorMessage, post, useCredentialRevision } from "../api";
 import { Blank, Failure, PageHeader } from "../components";
 import type { SearchResponse } from "../contracts";
 import { remember } from "../history";
-import { DEFAULT_RECALL_K, DEFAULT_TOP_K, readerPath, searchBody } from "../search-model";
+import { DEFAULT_RECALL_K, DEFAULT_TOP_K, searchBody } from "../search-model";
 
 const scrollPositions = new Map<string, number>();
 
@@ -52,7 +52,6 @@ export default function Search() {
     loading: boolean;
   }>({ loading: false });
   const [refresh, setRefresh] = useState(0);
-  const location = useLocation();
 
   useEffect(() => {
     const p = new URLSearchParams(encoded);
@@ -102,6 +101,7 @@ export default function Search() {
   }, [encoded, revision, refresh]);
 
   function submit() {
+    if (state.loading) return;
     const next = new URLSearchParams({ q: query.trim(), mode });
     if (author.trim()) next.set("author", author.trim());
     if (venue.trim()) next.set("venue", venue.trim());
@@ -127,15 +127,13 @@ export default function Search() {
   function saveScroll() {
     scrollPositions.set(encoded, window.scrollY);
   }
-  const from = { from: location.pathname + location.search };
   return (
     <>
       <PageHeader
         title="智能检索"
-        description="发现研究，回到证据"
         actions={
           <Link className="quiet-link" to="/search/history">
-            检索记录 <ArrowUpRight size={15} />
+            <History size={15} /> 检索记录
           </Link>
         }
       />
@@ -166,7 +164,7 @@ export default function Search() {
           </Button>
         </div>
         <div className="search-options">
-          <Select
+          <Segmented
             aria-label="检索模式"
             value={mode}
             onChange={setMode}
@@ -245,7 +243,7 @@ export default function Search() {
         />
       </form>
       {state.error && (
-        <Failure message={state.error} retry={() => setRefresh((v) => v + 1)} />
+        <Failure message={state.error} retry={submit} />
       )}
       {state.loading && (
         <div className="results">
@@ -271,84 +269,12 @@ export default function Search() {
           <Pagination current={Number(params.get("page") || 1)} pageSize={Number(params.get("top_k") || DEFAULT_TOP_K)}
             total={state.data.recalled_papers ?? state.data.results.length} showSizeChanger={false}
             onChange={(page) => { const next = new URLSearchParams(params); next.set("page", String(page)); setParams(next); }} />
-          <div className="results">
-            {state.data.results.map((paper) => (
-              <article className="search-result" key={paper.paper_id}>
-                <div className="result-title">
-                  <FileText size={19} />
-                  <Link
-                    to={readerPath(paper.paper_id)}
-                    state={from}
-                    onClick={saveScroll}
-                  >
-                    {paper.title}
-                  </Link>
-                  <span className="result-year">{paper.year || "—"}</span>
-                </div>
-                <p className="paper-byline">
-                  {paper.authors.join(" · ") || "作者未标注"}
-                  {paper.venue && (
-                    <>
-                      {" "}
-                      <span className="separator">/</span> {paper.venue}
-                    </>
-                  )}
-                </p>
-                {paper.evidence[0] && (
-                  <p className="evidence-preview">
-                    {paper.evidence[0].text.slice(0, 260)}
-                    {paper.evidence[0].text.length > 260 ? "…" : ""}
-                  </p>
-                )}
-                <div className="result-footer">
-                  <span>{paper.venue && <Tag>{paper.venue}</Tag>}</span>
-                  <Link
-                    to={readerPath(paper.paper_id)}
-                    state={from}
-                    onClick={saveScroll}
-                  >
-                    阅读论文 <ArrowUpRight size={14} />
-                  </Link>
-                </div>
-                {!!paper.evidence.length && (
-                  <Collapse
-                    ghost
-                    items={[
-                      {
-                        key: "evidence",
-                        label: `${paper.evidence.length} 条命中证据`,
-                        children: paper.evidence.map((evidence) => (
-                          <div className="evidence" key={evidence.chunk_id}>
-                            <div>
-                              <span className="muted">
-                                {evidence.section || "正文片段"}
-                              </span>
-                              <Link
-                                to={readerPath(paper.paper_id, evidence.page)}
-                                state={from}
-                                onClick={saveScroll}
-                              >
-                                {evidence.page
-                                  ? `第 ${evidence.page} 页`
-                                  : "打开原文"}{" "}
-                                <ArrowUpRight size={13} />
-                              </Link>
-                            </div>
-                            <p>{evidence.text}</p>
-                          </div>
-                        )),
-                      },
-                    ]}
-                  />
-                )}
-              </article>
-            ))}
-          </div>
+          {!!state.data.results.length && <DiscoveryList papers={state.data.results} saveScroll={saveScroll} />}
           {!state.data.results.length && <Blank text="没有匹配的论文" />}
         </>
       )}
       {!state.data && !state.loading && !state.error && (
-        <Blank text="开始一次新的检索" />
+        !params.get("q") && <RecentPapers />
       )}
     </>
   );

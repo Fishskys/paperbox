@@ -57,3 +57,48 @@ for (const appearance of ["light", "dark"]) {
     });
   }
 }
+
+test("system appearance responds live and a manual choice survives reload without losing drafts", async ({ page }) => {
+  await page.route("**/api/papers?*", route => route.fulfill({ json: { total: 0, papers: [] } }));
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/search");
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.getByLabel("查询内容").fill("research draft");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await page.getByLabel("连接与外观设置").click();
+  await page.getByText("深色", { exact: true }).click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("查询内容")).toHaveValue("research draft");
+  await page.reload();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+});
+
+test("result inspection follows selection, retries and preserves server ranking", async ({ page }) => {
+  const results = [2021, 2024].map(year => ({ year, paper_id: String(year), title: `Paper ${year}`,
+    authors: ["Chen"], score: 0.7, evidence: [], doi: "10.1000/example" }));
+  await page.route("**/api/search", route => route.fulfill({ json: { results, total: 2, took_ms: 5 } }));
+  let failed = false;
+  await page.route("**/api/papers/*", route => {
+    const paper = results.find(item => route.request().url().endsWith(item.paper_id))!;
+    if (paper.year === 2024 && !failed) {
+      failed = true;
+      return route.fulfill({ status: 503, json: {} });
+    }
+    return route.fulfill({ json: { ...paper, abstract: `Abstract ${paper.year}` } });
+  });
+  await page.goto("/search?q=timing");
+  await page.getByLabel("论文信息 Paper 2021").click();
+  const panel = page.locator(".inspector");
+  await expect(panel).toContainText("Abstract 2021");
+  await page.getByLabel("论文信息 Paper 2024").click();
+  await panel.getByRole("button", { name: /重\s*试/ }).click();
+  await expect(panel).toContainText("Abstract 2024");
+  await page.getByText("相关性优先", { exact: true }).click();
+  await page.getByText("本页年份降序", { exact: true }).click();
+  await expect(page.locator(".result-title a").first()).toHaveText("Paper 2024");
+  await panel.getByLabel("关闭论文信息").click();
+  await expect(panel).toHaveCount(0);
+});
