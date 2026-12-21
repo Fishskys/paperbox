@@ -14,7 +14,7 @@ import {
   Search as SearchIcon,
   SlidersHorizontal,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import DiscoveryList, { RecentPapers } from "../DiscoveryList";
 import { errorMessage, post, useCredentialRevision } from "../api";
@@ -26,6 +26,7 @@ import { DEFAULT_RECALL_K, DEFAULT_TOP_K, searchBody } from "../search-model";
 const scrollPositions = new Map<string, number>();
 
 export default function Search() {
+  const form = useRef<HTMLFormElement>(null);
   const [params, setParams] = useSearchParams();
   const encoded = params.toString();
   const revision = useCredentialRevision();
@@ -88,7 +89,7 @@ export default function Search() {
             time: new Date().toISOString(),
           });
           requestAnimationFrame(() =>
-            window.scrollTo(0, scrollPositions.get(encoded) || 0),
+            form.current?.closest(".workspace-main")?.scrollTo(0, scrollPositions.get(encoded) || 0),
           );
         })
         .catch((error: unknown) => {
@@ -126,7 +127,7 @@ export default function Search() {
     else setParams(next);
   }
   function saveScroll() {
-    scrollPositions.set(encoded, window.scrollY);
+    scrollPositions.set(encoded, form.current?.closest(".workspace-main")?.scrollTop || 0);
   }
   return (
     <>
@@ -139,6 +140,7 @@ export default function Search() {
         }
       />
       <form
+        ref={form}
         className="search-form"
         onSubmit={(e) => {
           e.preventDefault();

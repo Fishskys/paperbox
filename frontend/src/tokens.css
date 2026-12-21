@@ -11,7 +11,8 @@
   --radius-lg: 12px;
   --gap: 12px;
   --bg: #f3f3f3;
-  --sidebar: #eaeaea;
+  --shell: #f7f7f7;
+  --workspace-shadow: 0 2px 6px #0000000d, 0 4px 20px #0000000e;
   --surface: #ffffff;
   --elevated: #ffffff;
   --text: #151515;
@@ -50,7 +51,8 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #101010;
-  --sidebar: #1a1a1a;
+  --shell: #151515;
+  --workspace-shadow: 0 2px 6px #00000038, 0 4px 20px #00000042;
   --surface: #242424;
   --elevated: #303030;
   --text: #fafafa;

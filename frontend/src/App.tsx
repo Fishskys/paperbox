@@ -4,6 +4,7 @@ import {
   ConfigProvider,
   Drawer,
   Form,
+  Grid,
   Input,
   Modal,
   Radio,
@@ -120,6 +121,10 @@ function Workspace() {
   const [navigationState, setNavigationState] = useState<{ revision: number; expanded: string[] }>({ revision, expanded: [] });
   const [mobile, setMobile] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const desktop = Grid.useBreakpoint().md;
+  const settingsButton = <Tooltip title="连接与外观设置">
+    <Button aria-label="连接与外观设置" type="text" icon={<Settings size={18} />} onClick={() => setSettingsOpen(true)} />
+  </Tooltip>;
   const { appearance, change, config } = useAppearance();
   const [apiKey, setApiKey] = useState("");
   const [keyChanged, setKeyChanged] = useState(false);
@@ -187,6 +192,7 @@ function Workspace() {
           })}
       </div>
       {!inDrawer && <div className="sidebar-bottom">
+        {desktop && settingsButton}
         <Tooltip title={collapsed ? "展开侧栏" : "收起侧栏"} placement="right">
           <Button className="desktop-toggle" aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
             aria-expanded={!collapsed} type="text" icon={<PanelLeft size={20} />} onClick={toggleSidebar} />
@@ -234,8 +240,7 @@ function Workspace() {
                 <div className="topbar-controls">
                   {can("admin") ? <Link className="connection" to="/system/observability">{connectionContent}</Link>
                     : <span className="connection" role="status">{connectionContent}</span>}
-                  <Tooltip title="连接与外观设置"><Button aria-label="连接与外观设置" type="text"
-                    icon={<Settings size={18} />} onClick={() => setSettingsOpen(true)} /></Tooltip>
+                  {!desktop && settingsButton}
                 </div>
               </div>
               <main
