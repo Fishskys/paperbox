@@ -137,10 +137,12 @@ test("immediate search preserves the newly selected field", async ({ page }) => 
   });
   await page.goto("/manage/library");
   await page.getByRole("combobox", { name: "定位字段" }).click();
-  await expect(page.locator('.ant-select-item-option[title="DOI"]')).toBeVisible();
+  const doi = page.locator('.ant-select-item-option').filter({ hasText: "DOI" });
+  await doi.hover();
+  await expect(doi).not.toHaveAttribute("title", "DOI");
   // Deliver both interactions in one turn so a deferred navigation cannot hide the race.
-  await page.evaluate(() => {
-    document.querySelector<HTMLElement>('.ant-select-item-option[title="DOI"]')!.click();
+  await doi.evaluate(option => {
+    (option as HTMLElement).click();
     const input = document.querySelector<HTMLInputElement>('input[aria-label="快速定位论文"]')!;
     input.value = "10.1234/clock";
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }));

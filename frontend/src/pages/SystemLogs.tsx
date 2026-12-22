@@ -1,4 +1,6 @@
-import { Alert, Button, Form, Input, Select, Table, Tag } from "antd";
+import { Alert, Button, DatePicker, Form, Input, Select, Table, Tag } from "antd";
+import dayjs, { type Dayjs } from "dayjs";
+import "dayjs/locale/zh-cn";
 import { Download, RefreshCw, Search, X } from "lucide-react";
 import { useState } from "react";
 import { errorMessage, request } from "../api";
@@ -8,12 +10,28 @@ import { useResource } from "../hooks";
 import type { SystemLogEntry, SystemLogs } from "../observability-contracts";
 
 const base = "/api/admin/observability/logs";
-type Filters = { level?: string; logger?: string; q?: string; request_id?: string; since?: string; until?: string };
+type Filters = { level?: string; logger?: string; q?: string; request_id?: string; since?: Dayjs | null; until?: Dayjs | null };
+
+function defaultRange() {
+  const today = dayjs();
+  return { since: today.subtract(7, "day").startOf("day"), until: today.endOf("day") };
+}
+
+function logQuery({ since, until, ...fields }: Filters) {
+  const params = new URLSearchParams();
+  if (since) params.set("since", since.toISOString());
+  if (until) params.set("until", until.toISOString());
+  for (const [key, value] of Object.entries(fields)) {
+    if (value?.trim()) params.set(key, value.trim());
+  }
+  return params.toString();
+}
 const colors: Record<string, string> = { DEBUG: "default", INFO: "default", WARNING: "warning", ERROR: "error", CRITICAL: "error" };
 
 export default function SystemLogsPage() {
   const [form] = Form.useForm<Filters>();
-  const [query, setQuery] = useState("");
+  const [initial] = useState(defaultRange);
+  const [query, setQuery] = useState(() => logQuery(initial));
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [exporting, setExporting] = useState(false);
@@ -24,11 +42,13 @@ export default function SystemLogsPage() {
   const result = useResource<SystemLogs>(`${base}?${params}`, refresh);
   function apply(values: Filters) {
     if (values.since && values.until && values.since > values.until) { setError("开始时间不能晚于结束时间"); return; }
-    const next = new URLSearchParams();
-    for (const [key, value] of Object.entries(values)) {
-      if (value?.trim()) next.set(key, key === "since" || key === "until" ? new Date(value).toISOString() : value.trim());
-    }
-    setError(""); setExportNotice(""); setPage(1); setQuery(next.toString()); setRefresh(v => v + 1);
+    setError(""); setExportNotice(""); setPage(1); setQuery(logQuery(values)); setRefresh(v => v + 1);
+  }
+  function reset() {
+    const range = defaultRange();
+    form.resetFields();
+    form.setFieldsValue(range);
+    apply(range);
   }
   async function download() {
     setExporting(true); setError(""); setExportNotice("");
@@ -41,14 +61,14 @@ export default function SystemLogsPage() {
     finally { setExporting(false); }
   }
   return <>
-    <Form form={form} layout="vertical" onFinish={apply} className="system-log-filters">
+    <Form form={form} initialValues={initial} layout="vertical" onFinish={apply} className="system-log-filters">
       <Form.Item name="q" label="关键词" className="system-log-keyword"><Input allowClear prefix={<Search size={15} />} placeholder="搜索日志" /></Form.Item>
       <Form.Item name="level" label="级别"><Select allowClear placeholder="全部级别" options={Object.keys(colors).map(value => ({ value, label: value }))} /></Form.Item>
       <Form.Item name="logger" label="模块"><Input allowClear placeholder="模块名称" /></Form.Item>
       <Form.Item name="request_id" label="请求 ID"><Input allowClear placeholder="精确匹配" /></Form.Item>
-      <Form.Item name="since" label="开始时间"><Input type="datetime-local" step="1" /></Form.Item>
-      <Form.Item name="until" label="结束时间"><Input type="datetime-local" step="1" /></Form.Item>
-      <div className="system-log-filter-actions"><Button type="primary" htmlType="submit" icon={<Search size={16} />}>查询</Button><Button icon={<X size={16} />} onClick={() => { form.resetFields(); apply({}); }}>重置</Button></div>
+      <Form.Item name="since" label="开始时间"><DatePicker showTime needConfirm={false} /></Form.Item>
+      <Form.Item name="until" label="结束时间"><DatePicker showTime needConfirm={false} /></Form.Item>
+      <div className="system-log-filter-actions"><Button type="primary" htmlType="submit" icon={<Search size={16} />}>查询</Button><Button icon={<X size={16} />} onClick={reset}>重置</Button></div>
     </Form>
     <div className="system-view-toolbar">
       <span className="muted">最近扫描范围内匹配 {result.data?.total ?? "—"} 条</span>

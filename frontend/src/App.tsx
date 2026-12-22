@@ -208,6 +208,7 @@ function Workspace() {
         ?.label || "Paperbox";
   return (
     <ConfigProvider
+      tooltip={{ trigger: "focus" }}
       locale={zhCN}
       theme={config}
     >

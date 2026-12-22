@@ -20,7 +20,7 @@ function Memory({ value, loading }: { value?: ProcessMemory; loading: boolean })
   return <>
     <div className="system-memory-value">{loading ? "采集中" : bytes(value?.rss_bytes)}</div>
     <div className="system-memory-meta"><span>RSS{value?.source === "container" ? " · 进程合计" : ""}</span>
-      <Tooltip title="RSS 是驻留物理内存，进程合计可能重复计算共享页；PSS 按比例分摊共享内存。"><Info size={14} aria-label="内存指标说明" /></Tooltip>
+      <Tooltip trigger="click" classNames={{ root: "memory-help" }} title="RSS 是驻留物理内存，进程合计可能重复计算共享页；PSS 按比例分摊共享内存。"><Button type="text" size="small" icon={<Info size={14} />} aria-label="内存指标说明" /></Tooltip>
     </div>
     <div className="system-memory-meta">PSS {bytes(value?.pss_bytes)}{value?.processes ? ` · ${value.processes} 个进程` : ""}</div>
     {value?.container && <div className="system-memory-meta">{value.container}</div>}

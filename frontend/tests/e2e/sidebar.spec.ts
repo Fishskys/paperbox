@@ -73,7 +73,7 @@ for (const theme of ["light", "dark"]) {
     expect(await sidebar.locator(".sidebar-bottom").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await groups.evaluateAll(items => items.every(item => item.getAttribute("aria-expanded") === "false"))).toBe(true);
     await sidebar.getByRole("button", { name: "阅读", exact: true }).hover();
-    await expect(page.getByRole("tooltip", { name: "阅读", exact: true })).toBeVisible();
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("collapsed.png"), fullPage: true });
     await sidebar.getByRole("button", { name: "导入", exact: true }).click();
     await expect(page.locator(".workspace")).not.toHaveClass(/sidebar-collapsed/);

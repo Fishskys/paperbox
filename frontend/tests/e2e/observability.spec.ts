@@ -8,6 +8,7 @@ const logs = Array.from({ length: 55 }, (_, index) => ({ id: String(index), time
 for (const width of [1440, 390]) {
   test(`status cards and log filters work at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ colorScheme: "dark" });
     let probes = 0;
     await page.route("**/health", route => {
       probes++;
@@ -48,6 +49,21 @@ for (const width of [1440, 390]) {
     await page.getByRole("button", { name: "刷新状态" }).click();
     await expect.poll(() => probes).toBe(2);
     await page.getByRole("tab", { name: "日志", exact: true }).click();
+    const defaults = await page.evaluate(() => {
+      const start = new Date(), end = new Date();
+      start.setDate(start.getDate() - 7);
+      start.setHours(0, 0, 0, 0);
+      end.setHours(23, 59, 59, 999);
+      return [start.toISOString(), end.toISOString()];
+    });
+    const range = () => ["since", "until"].map(key => calls.at(-1)?.searchParams.get(key));
+    await expect.poll(range).toEqual(defaults);
+    await page.getByLabel("开始时间").click({ position: { x: 8, y: 10 } });
+    const panel = page.locator(".ant-picker-panel-container");
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveCSS("background-color", "rgb(48, 48, 48)");
+    await expect(panel).toBeInViewport({ ratio: 0.99 });
+    await page.keyboard.press("Escape");
     await expect(page).toHaveURL(/tab=logs/);
     await expect(page.getByText(/未覆盖全部历史/)).toBeVisible();
     const pagers = page.locator(".system-log-table .ant-pagination");
@@ -64,10 +80,12 @@ for (const width of [1440, 390]) {
     await page.getByLabel("关键词", { exact: true }).fill("failed");
     await page.getByLabel("模块", { exact: true }).fill("app.worker");
     await page.getByLabel("请求 ID", { exact: true }).fill("r1");
-    await page.getByLabel("开始时间").fill("2026-11-06T00:00");
-    await page.getByLabel("结束时间").fill("2026-11-07T00:00");
+    await page.getByLabel("开始时间").fill("2026-11-06 00:00:00");
+    await page.getByLabel("开始时间").press("Enter");
+    await page.getByLabel("结束时间").fill("2026-11-07 00:00:00");
+    await page.getByLabel("结束时间").press("Enter");
     await page.getByLabel("级别", { exact: true }).click();
-    await page.getByTitle("ERROR", { exact: true }).click();
+    await page.locator(".ant-select-item-option").filter({ hasText: "ERROR" }).click();
     await page.getByRole("button", { name: "查询", exact: true }).click();
     await expect.poll(() => calls.at(-1)?.searchParams.get("logger")).toBe("app.worker");
     const last = calls.at(-1)!;
@@ -84,7 +102,9 @@ for (const width of [1440, 390]) {
     expect(report.entries).toHaveLength(55);
     expect(report.truncated).toBe(true);
     expect(calls.at(-1)?.pathname).toMatch(/\/export$/);
+    expect(calls.at(-1)?.searchParams.get("since")).toBe(last.searchParams.get("since"));
     await page.getByRole("button", { name: "重置", exact: true }).click();
+    await expect.poll(range).toEqual(defaults);
     await expect(page.getByLabel("关键词", { exact: true })).toHaveValue("");
     await page.screenshot({ path: testInfo.outputPath("logs.png"), fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -107,8 +127,10 @@ test("unconfigured logs and export errors are explicit", async ({ page }) => {
   await page.route("**/api/admin/observability/logs**", route => route.fulfill({ status: 500, json: { detail: "读取失败" } }));
   await page.getByRole("button", { name: "刷新日志" }).click();
   await expect(page.getByText("读取失败", { exact: true })).toBeVisible();
-  await page.getByLabel("开始时间").fill("2026-11-07T00:00");
-  await page.getByLabel("结束时间").fill("2026-11-06T00:00");
+  await page.getByLabel("开始时间").fill("2026-11-07 00:00:00");
+  await page.getByLabel("开始时间").press("Enter");
+  await page.getByLabel("结束时间").fill("2026-11-06 00:00:00");
+  await page.getByLabel("结束时间").press("Enter");
   await page.getByRole("button", { name: "查询", exact: true }).click();
   await expect(page.getByText("开始时间不能晚于结束时间", { exact: true })).toBeVisible();
 });

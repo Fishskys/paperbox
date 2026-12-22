@@ -6,7 +6,7 @@ export function PaperSearchInput({ loading, ...props }: InputProps & { loading?:
   return (
     <Input {...props} className="paper-query" allowClear suffix={
       <Button type="text" htmlType="submit" className="paper-search-submit"
-        title="搜索论文" aria-label="搜索论文" icon={<Search size={18} />} loading={loading} />
+        aria-label="搜索论文" icon={<Search size={18} />} loading={loading} />
     } />
   );
 }
