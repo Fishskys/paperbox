@@ -26,6 +26,8 @@
   --selected: #cecece;
   --on-accent: #ffffff;
   --hover: #dedede;
+  --search-neutral: #eeeeee;
+  --search-hover: #dedede;
   --disabled: #787878;
   --success: #246645;
   --online: #007a34;
@@ -69,6 +71,8 @@
   --selected: #494949;
   --on-accent: #101010;
   --hover: #363636;
+  --search-neutral: #3c3c3c;
+  --search-hover: #515151;
   --disabled: #858585;
   --success: #9ed8b7;
   --online: #41ed87;

@@ -12,13 +12,21 @@ for (const appearance of ["light", "dark"]) {
     for (const path of ["/search/standard", "/search?q=timing&recall_k=40"]) {
       await page.goto(path);
       await expect(page.getByRole("columnheader", { name: "论文", exact: true })).toHaveCSS("background-color", gray);
-      const searchButton = page.getByRole("button", { name: "搜索论文" });
+      const searchButton = page.locator(".ant-input-affix-wrapper").getByRole("button", { name: "搜索论文" });
       await expect(searchButton.locator("svg")).toBeVisible();
       await expect(searchButton).toHaveCSS("background-color", gray);
+      await searchButton.hover();
+      await expect(searchButton).toHaveCSS("background-color", appearance === "dark" ? "rgb(81, 81, 81)" : "rgb(222, 222, 222)");
+      await expect(searchButton).toHaveCSS("box-shadow", "none");
+      await expect(searchButton).not.toHaveCSS("border-radius", "0px");
       const pages = page.locator(".ant-pagination");
       await expect(pages).toHaveCount(2);
       for (const pager of await pages.all()) {
         await expect(pager.locator(".ant-pagination-item-active")).toHaveCSS("border-width", "0px");
+        const next = pager.locator(".ant-pagination-item-2");
+        await next.hover();
+        await expect(next).toHaveCSS("background-color", appearance === "dark" ? "rgb(54, 54, 54)" : "rgb(222, 222, 222)");
+        await expect(pager.locator(".ant-pagination-item-active")).toHaveCSS("background-color", appearance === "dark" ? "rgb(73, 73, 73)" : "rgb(206, 206, 206)");
         const jump = pager.locator(".ant-pagination-options-quick-jumper input");
         await expect(jump).toHaveCSS("background-color", gray);
         await expect(jump).toHaveCSS("border-width", "0px");

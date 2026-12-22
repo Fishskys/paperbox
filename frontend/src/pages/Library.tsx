@@ -1,10 +1,10 @@
 import { App, Button, Drawer, Input, InputNumber, Select, Table, Tabs, Tag, Tooltip } from "antd";
-import { ArrowUpRight, Download, Info, Pencil, RefreshCw, Search } from "lucide-react";
+import { ArrowUpRight, Download, Info, Pencil, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { errorMessage } from "../api";
-import { Failure, PageHeader, Stage } from "../components";
+import { Failure, PageHeader, PaperSearchInput, Stage } from "../components";
 import type { Paper, PaperList } from "../contracts";
 import { downloadPaper, hasOriginal } from "../files";
 import PaperInformation from "../PaperInformation";
@@ -97,15 +97,23 @@ export default function Library({
         <Select aria-label={conventional ? "检索字段" : "定位字段"} value={params.get("scope") || (conventional ? "all" : "title")}
           options={(conventional ? [["all", "全部元数据"], ["title", "标题"], ["authors", "作者"], ["venue", "期刊 / 会议"], ["doi", "DOI"], ["arxiv_id", "arXiv ID"], ["abstract", "摘要"]] : [["title", "标题"], ["doi", "DOI"], ["authors", "作者"]]).map(([value, label]) => ({ value, label }))}
           onChange={(value) => filter("scope", value)} />
-        <Input.Search
-          aria-label={conventional ? "检索内容" : "快速定位论文"}
+        {conventional ? (
+          <form className="catalog-query" onSubmit={(event) => {
+            event.preventDefault();
+            filter("q", String(new FormData(event.currentTarget).get("q") || ""));
+          }}>
+            <PaperSearchInput name="q" aria-label="检索内容" placeholder="输入检索内容"
+              key={`title-${params.get("q")}`} defaultValue={params.get("q") || ""}
+              onClear={() => filter("q", "")} />
+          </form>
+        ) : <Input.Search
+          aria-label="快速定位论文"
           key={`title-${params.get("q")}`}
           defaultValue={params.get("q") || ""}
-          placeholder={conventional ? "输入检索内容" : "输入标题、DOI 或作者"}
-          enterButton={conventional ? <Button type="primary" title="搜索论文" aria-label="搜索论文" icon={<Search size={18} />} /> : false}
+          placeholder="输入标题、DOI 或作者"
           allowClear
           onSearch={(value) => filter("q", value)}
-        />
+        />}
         {conventional && <Select
           aria-label="处理状态"
           value={params.get("status") || ""}

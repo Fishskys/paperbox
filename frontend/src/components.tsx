@@ -1,6 +1,15 @@
-import { Alert, Button, Empty, Tag } from "antd";
-import { RefreshCw } from "lucide-react";
+import { Alert, Button, Empty, Input, type InputProps, Tag } from "antd";
+import { RefreshCw, Search } from "lucide-react";
 import type { ReactNode } from "react";
+
+export function PaperSearchInput({ loading, ...props }: InputProps & { loading?: boolean }) {
+  return (
+    <Input {...props} className="paper-query" allowClear suffix={
+      <Button type="text" htmlType="submit" className="paper-search-submit"
+        title="搜索论文" aria-label="搜索论文" icon={<Search size={18} />} loading={loading} />
+    } />
+  );
+}
 
 export function PageHeader({
   title,

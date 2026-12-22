@@ -15,7 +15,7 @@ for (const theme of ["light", "dark"]) {
     await expect(groups.first()).toHaveCSS("font-weight", "500");
     await expect(groups.first()).toHaveCSS("border-radius", "8px");
     await expect(page.locator("main h1")).toHaveCSS("font-weight", "600");
-    await expect(page.locator(".search-row button.ant-btn-primary")).toHaveCSS("font-weight", "500");
+    await expect(page.getByRole("button", { name: "搜索论文" })).toHaveCSS("font-weight", "500");
     await groups.nth(1).hover();
     const fills = await groups.evaluateAll(items => items.slice(0, 2).map(item => getComputedStyle(item).backgroundColor));
     expect(fills[0]).not.toBe(fills[1]);

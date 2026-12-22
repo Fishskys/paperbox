@@ -1,5 +1,4 @@
 import {
-  Button,
   Collapse,
   Input,
   InputNumber,
@@ -11,14 +10,13 @@ import {
 } from "antd";
 import {
   History,
-  Search as SearchIcon,
   SlidersHorizontal,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import DiscoveryList, { RecentPapers } from "../DiscoveryList";
 import { errorMessage, post, useCredentialRevision } from "../api";
-import { Blank, Failure, PageHeader } from "../components";
+import { Blank, Failure, PageHeader, PaperSearchInput } from "../components";
 import type { SearchResponse } from "../contracts";
 import { remember } from "../history";
 import { DEFAULT_RECALL_K, DEFAULT_TOP_K, searchBody } from "../search-model";
@@ -152,21 +150,12 @@ export default function Search() {
         }}
       >
         <div className="search-row">
-          <Input
+          <PaperSearchInput
             aria-label="查询内容"
             size="large"
             placeholder="搜索标题、主题或研究问题"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            allowClear
-          />
-          <Button
-            type="primary"
-            size="large"
-            htmlType="submit"
-            title="搜索论文"
-            aria-label="搜索论文"
-            icon={<SearchIcon size={18} />}
             loading={state.loading}
           />
         </div>
