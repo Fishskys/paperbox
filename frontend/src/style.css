@@ -770,7 +770,44 @@ body .ant-pagination {
   margin-top: 32px;
 }
 .metadata-upload {
-  max-width: 760px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin: 4px 0 24px;
+  container-type: inline-size;
+}
+.metadata-input-heading, .metadata-report-heading, .metadata-submit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.metadata-input-heading .muted, .metadata-pending { font-size: 12px; }
+.metadata-input-heading .ant-btn, .metadata-report-heading .ant-btn { margin-inline-start: auto; }
+.metadata-upload .ant-upload-drag, .metadata-upload textarea.ant-input {
+  height: 156px;
+  min-height: 156px;
+  border-radius: var(--radius);
+}
+.metadata-upload textarea.ant-input { padding: 14px 16px; font: 13px/1.65 var(--mono); resize: vertical; }
+.metadata-upload .upload-title { margin: 6px 0 4px; font-size: 14px; overflow-wrap: anywhere; }
+.metadata-upload .ant-upload-drag p.muted { font-size: 12px; }
+.metadata-options {
+  display: grid;
+  grid-template-columns: 180px 140px 1fr;
+  align-items: end;
+  gap: 14px;
+}
+.metadata-option { display: grid; gap: 6px; font-size: 13px; color: var(--secondary); min-width: 0; }
+.metadata-option .ant-input-number, .metadata-option .ant-select { width: 100%; }
+.metadata-submit { justify-content: flex-end; }
+.metadata-report-heading h2 { margin: 0; font-size: 16px; }
+.metadata-report-heading .ant-tag { margin: 0; }
+@container (max-width: 630px) {
+  .metadata-options { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .metadata-submit { grid-column: 1 / -1; }
+  .metadata-submit .ant-btn { flex: 1; }
+  .metadata-input-heading .muted { order: 1; flex-basis: 100%; }
 }
 .metadata-actions {
   display: flex;

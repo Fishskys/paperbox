@@ -46,6 +46,49 @@ const file = {
   buffer: Buffer.from('{"title":"A timing circuit"}\n'),
 };
 
+test("pasted metadata preserves drafts and only applies the last previewed input", async ({ page }) => {
+  const requests: [string, string, string][] = [];
+  await page.route("**/api/metadata/import?*", route => {
+    const req = route.request();
+    const apply = new URL(req.url()).searchParams.get("apply")!;
+    requests.push([apply, req.headers()["content-type"], req.postData()!]);
+    return route.fulfill({ json: { ...preview, dry_run: apply !== "true" } });
+  });
+  await page.goto("/imports/metadata");
+  await page.locator('input[type=file]').setInputFiles(file);
+  await page.getByText("粘贴文本", { exact: true }).click();
+  const input = page.getByRole("textbox", { name: "元数据文本" });
+  const scan = page.getByRole("button", { name: "预览导入" });
+  const apply = page.getByRole("button", { name: "正式导入" });
+  await input.fill("   ");
+  await expect(scan).toBeDisabled();
+  const json = '{"title":"中文论文"}';
+  const lines = `${json}\n{"title":"Timing"}`;
+  await input.fill(json);
+  await scan.click();
+  await expect(apply).toBeEnabled();
+  await input.fill(lines);
+  await expect(apply).toBeDisabled();
+  await scan.click();
+  await expect(apply).toBeEnabled();
+  await page.getByText("文件导入", { exact: true }).click();
+  await expect(page.getByText(file.name)).toBeVisible();
+  await expect(apply).toBeDisabled();
+  await page.getByText("粘贴文本", { exact: true }).click();
+  await expect(input).toHaveValue(lines);
+  await expect(apply).toBeDisabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await scan.click();
+  await apply.click();
+  await expect(page.getByText("已处理", { exact: true })).toBeVisible();
+  expect(requests).toEqual([["false", "application/json", json], ["false", "application/json", lines],
+    ["false", "application/json", lines], ["true", "application/json", lines]]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "清空元数据文本" }).click();
+  await expect(input).toHaveValue("");
+  await expect(scan).toBeDisabled();
+});
+
 test("metadata options invalidate the preview and the complete report can be downloaded", async ({ page }) => {
   const requests: URL[] = [];
   await page.route("**/api/metadata/import?*", (route) => {

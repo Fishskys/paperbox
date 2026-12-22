@@ -3,7 +3,9 @@ import {
   Button,
   Descriptions,
   Drawer,
+  Input,
   InputNumber,
+  Segmented,
   Select,
   Table,
   Tabs,
@@ -11,12 +13,19 @@ import {
   Tooltip,
   Upload,
 } from "antd";
-import { Check, Download, FileJson, ScanLine, UploadCloud, X } from "lucide-react";
+import {
+  Check,
+  Download,
+  FileJson,
+  ScanLine,
+  UploadCloud,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import MetadataReview from "../MetadataReview";
 import { ApiError, errorMessage, request } from "../api";
-import { Blank, Failure, PageHeader } from "../components";
+import { Failure, PageHeader } from "../components";
 import type { MetadataImportReport, MetadataSource } from "../contracts";
 import { downloadJson } from "../files";
 
@@ -41,7 +50,12 @@ const fieldLabels: Record<string, string> = {
 };
 
 function MetadataUpload({ onReview }: { onReview: () => void }) {
+  const [mode, setMode] = useState<"file" | "text">("file");
+  const [text, setText] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const isFile = mode === "file";
+  const ready = isFile ? !!file : !!text.trim();
+  const clearLabel = isFile ? "移除元数据文件" : "清空元数据文本";
   const [report, setReport] = useState<MetadataImportReport | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<"preview" | "apply" | null>(null);
@@ -72,20 +86,30 @@ function MetadataUpload({ onReview }: { onReview: () => void }) {
     setSelected(null);
   }
   async function submit(apply: boolean) {
-    if (!file || guard.current || (apply && !canApply)) return;
+    if (!ready || guard.current || (apply && !canApply)) return;
+    const payload: RequestInit = { method: "POST" };
+    if (isFile && file) {
+      const form = new FormData();
+      form.append("file", file);
+      payload.body = form;
+    } else {
+      payload.headers = { "Content-Type": "application/json" };
+      payload.body = text;
+    }
     guard.current = true;
     setBusy(apply ? "apply" : "preview");
     setCanApply(false);
     setError("");
     setReport(null);
-    const body = new FormData();
-    body.append("file", file);
-    const query = new URLSearchParams({ apply: String(apply), source_type: sourceType });
+    const query = new URLSearchParams({
+      apply: String(apply),
+      source_type: sourceType,
+    });
     if (limit !== null) query.set("limit", String(limit));
     try {
       const result = await request<MetadataImportReport>(
         `/api/metadata/import?${query}`,
-        { method: "POST", body },
+        payload,
         120000,
       );
       setReport(result);
@@ -104,87 +128,139 @@ function MetadataUpload({ onReview }: { onReview: () => void }) {
   return (
     <>
       <div className="metadata-upload">
-        <Upload.Dragger
-          accept=".json,.jsonl,.ndjson"
-          multiple={false}
-          disabled={!!busy}
-          showUploadList={false}
-          beforeUpload={(value) => {
-            if (!/\.(json|jsonl|ndjson)$/i.test(value.name)) {
-              choose(null);
-              setError("请选择 JSON、JSONL 或 NDJSON 文件");
-              return Upload.LIST_IGNORE;
-            }
-            choose(value);
-            return false;
-          }}
-        >
-          <FileJson size={32} className="upload-mark" />
-          <p className="upload-title">{file?.name || "选择或拖放元数据文件"}</p>
-          <p className="muted">
-            {file
-              ? `${(file.size / 1024).toFixed(1)} KB`
-              : "JSON / JSONL / NDJSON · IEEE / CSL / 通用元数据"}
-          </p>
-        </Upload.Dragger>
-      </div>
-      <div className="list-toolbar">
-        <Select
-          aria-label="元数据来源类型"
-          value={sourceType}
-          disabled={!!busy}
-          options={[
-            { value: "import_file", label: "导入文件" },
-            { value: "ieee_api", label: "IEEE API" },
-            { value: "arxiv_api", label: "arXiv API" },
-            { value: "crossref", label: "Crossref" },
-            { value: "manual", label: "人工整理" },
-          ]}
-          onChange={(value) => { setSourceType(value); clearReport(); }}
-        />
-        <InputNumber
-          aria-label="元数据处理条数"
-          placeholder="全部条目"
-          min={1}
-          precision={0}
-          value={limit}
-          disabled={!!busy}
-          onChange={(value) => { setLimit(value); clearReport(); }}
-        />
-      </div>
-      <div className="metadata-actions">
-        <Tooltip title="移除文件">
-          <Button
-            aria-label="移除元数据文件"
-            icon={<X size={16} />}
-            disabled={!file || !!busy}
-            onClick={() => choose(null)}
+        <div className="metadata-input-heading">
+          <Segmented<"file" | "text">
+            aria-label="元数据输入方式"
+            value={mode}
+            disabled={!!busy}
+            options={[
+              { label: "文件导入", value: "file" },
+              { label: "粘贴文本", value: "text" },
+            ]}
+            onChange={(value) => {
+              setMode(value);
+              clearReport();
+            }}
           />
-        </Tooltip>
-        <Button
-          icon={<ScanLine size={16} />}
-          disabled={!file || !!busy}
-          loading={busy === "preview"}
-          onClick={() => void submit(false)}
-        >
-          预览导入
-        </Button>
-        <Button
-          type="primary"
-          icon={<UploadCloud size={16} />}
-          disabled={!canApply || !!busy}
-          loading={busy === "apply"}
-          onClick={() => void submit(true)}
-        >
-          正式导入
-        </Button>
-        <Button
-          icon={<Download size={16} />}
-          disabled={!report || !!busy}
-          onClick={() => report && downloadJson(report, `paperbox-metadata-${report.dry_run ? "preview" : "import"}-${Date.now()}.json`)}
-        >
-          下载报告
-        </Button>
+          <span className="muted">JSON / JSONL / NDJSON</span>
+          <Tooltip title={clearLabel}>
+            <Button
+              type="text"
+              aria-label={clearLabel}
+              icon={<X size={16} />}
+              disabled={!!busy || !(isFile ? file : text)}
+              onClick={() => {
+                if (isFile) setFile(null);
+                else setText("");
+                clearReport();
+              }}
+            />
+          </Tooltip>
+        </div>
+        {isFile ? (
+          <Upload.Dragger
+            accept=".json,.jsonl,.ndjson"
+            multiple={false}
+            disabled={!!busy}
+            showUploadList={false}
+            beforeUpload={(value) => {
+              if (!/\.(json|jsonl|ndjson)$/i.test(value.name)) {
+                choose(null);
+                setError("请选择 JSON、JSONL 或 NDJSON 文件");
+                return Upload.LIST_IGNORE;
+              }
+              choose(value);
+              return false;
+            }}
+          >
+            <FileJson size={26} />
+            <p className="upload-title" title={file?.name}>
+              {file?.name || "选择或拖放元数据文件"}
+            </p>
+            <p className="muted">
+              {file
+                ? `${(file.size / 1024).toFixed(1)} KB`
+                : "IEEE / CSL / 通用元数据"}
+            </p>
+          </Upload.Dragger>
+        ) : (
+          <Input.TextArea
+            aria-label="元数据文本"
+            placeholder="粘贴 JSON 对象、数组或每行一条的 JSON 记录"
+            spellCheck={false}
+            value={text}
+            disabled={!!busy}
+            onChange={(event) => {
+              setText(event.target.value);
+              clearReport();
+            }}
+          />
+        )}
+        <div className="metadata-options">
+          <div className="metadata-option">
+            来源类型
+            <Select
+              aria-label="元数据来源类型"
+              value={sourceType}
+              disabled={!!busy}
+              options={[
+                { value: "import_file", label: "导入文件" },
+                { value: "ieee_api", label: "IEEE API" },
+                { value: "arxiv_api", label: "arXiv API" },
+                { value: "crossref", label: "Crossref" },
+                { value: "manual", label: "人工整理" },
+              ]}
+              onChange={(value) => {
+                setSourceType(value);
+                clearReport();
+              }}
+            />
+          </div>
+          <div className="metadata-option">
+            处理条数
+            <InputNumber
+              aria-label="元数据处理条数"
+              placeholder="全部条目"
+              min={1}
+              precision={0}
+              value={limit}
+              disabled={!!busy}
+              onChange={(value) => {
+                setLimit(value);
+                clearReport();
+              }}
+            />
+          </div>
+          <div className="metadata-submit">
+            <Button
+              icon={<ScanLine size={16} />}
+              disabled={!ready || !!busy}
+              type={canApply ? "default" : "primary"}
+              loading={busy === "preview"}
+              onClick={() => void submit(false)}
+            >
+              预览导入
+            </Button>
+            <Button
+              type={canApply || busy === "apply" ? "primary" : "default"}
+              icon={<UploadCloud size={16} />}
+              disabled={!canApply || !!busy}
+              loading={busy === "apply"}
+              onClick={() => void submit(true)}
+            >
+              正式导入
+            </Button>
+          </div>
+        </div>
+        {!report && !busy && !error && (
+          <span className="metadata-pending muted">
+            {ready
+              ? "尚未预览"
+              : isFile
+                ? "尚未选择元数据文件"
+                : "尚未输入元数据"}
+          </span>
+        )}
       </div>
       {error && <Failure message={error} />}
       {busy && (
@@ -194,17 +270,25 @@ function MetadataUpload({ onReview }: { onReview: () => void }) {
           title={busy === "preview" ? "正在预览元数据匹配…" : "正在写入元数据…"}
         />
       )}
-      {!report && !busy && !error && (
-        <Blank text={file ? "尚未预览" : "尚未选择元数据文件"} />
-      )}
       {report && (
         <>
-          <div className="section-heading">
+          <div className="metadata-report-heading">
             <h2>{report.dry_run ? "导入预览" : "导入报告"}</h2>
             <Tag color={report.dry_run ? "default" : "success"}>
               {report.dry_run ? "未写入" : "已处理"}
             </Tag>
             <Tag>{report.format}</Tag>
+            <Button
+              icon={<Download size={16} />}
+              onClick={() =>
+                downloadJson(
+                  report,
+                  `paperbox-metadata-${report.dry_run ? "preview" : "import"}-${Date.now()}.json`,
+                )
+              }
+            >
+              下载报告
+            </Button>
           </div>
           <div className="data-summary" aria-label="元数据导入统计">
             {(
@@ -414,10 +498,7 @@ export default function MetadataImport() {
   }
   return (
     <>
-      <PageHeader
-        title="元数据导入"
-        description="外部元数据与来源记录"
-      />
+      <PageHeader title="元数据导入" description="外部元数据与来源记录" />
       <Tabs
         activeKey={tab}
         onChange={switchTab}
