@@ -1,7 +1,7 @@
 {
   "name": "paperbox-webui",
   "private": true,
-  "version": "0.9.3",
+  "version": "0.10.0",
   "type": "module",
   "engines": {
     "node": ">=20.19.0 <21 || >=22.13.0 <23 || >=24"
