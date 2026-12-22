@@ -120,6 +120,18 @@ for (const appearance of ["light", "dark"]) {
         // Finish component entrance transitions before sampling computed colors.
         await page.addStyleTag({ content: "*, *::before, *::after { animation: none !important; transition: none !important; }" });
         results[path] = await contrastFailures(page);
+        if (path === "/manage/library" || path === "/manage/jobs") {
+          const fields = page.locator(".list-toolbar > *");
+          await expect(fields).toHaveCount(2);
+          const bounds = await fields.evaluateAll(items => items.map(item => item.getBoundingClientRect()));
+          expect(bounds[0].top).toEqual(bounds[1].top);
+          expect(bounds[0].height).toEqual(bounds[1].height);
+          expect(bounds[1].left - bounds[0].right).toBeCloseTo(12);
+        }
+        if (path.endsWith("?tab=logs") && width >= 1366) {
+          const rows = await page.locator(".system-log-filters > *").evaluateAll(items => items.map(item => item.getBoundingClientRect().bottom));
+          expect(new Set(rows).size).toBe(2);
+        }
         if (path === "/system/observability") {
           const card = page.locator(".system-metric-card").first();
           await expect(card).toHaveCSS("background-color", appearance === "dark" ? "rgb(60, 60, 60)" : "rgb(238, 238, 238)");
