@@ -379,7 +379,9 @@ h1 {
   box-shadow: none;
   background-color: var(--search-neutral);
   color: var(--text);
+  transition: background-color 150ms ease;
   &:not(:disabled):hover {
+    border: 0;
     background-color: var(--search-hover);
     color: var(--text);
   }

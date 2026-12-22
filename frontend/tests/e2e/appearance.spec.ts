@@ -17,6 +17,8 @@ for (const appearance of ["light", "dark"]) {
       await expect(searchButton).toHaveCSS("background-color", gray);
       await searchButton.hover();
       await expect(searchButton).toHaveCSS("background-color", appearance === "dark" ? "rgb(81, 81, 81)" : "rgb(222, 222, 222)");
+      await expect(searchButton).toHaveCSS("border-width", "0px");
+      await expect(searchButton).toHaveCSS("transition-property", "background-color");
       await expect(searchButton).toHaveCSS("box-shadow", "none");
       await expect(searchButton).not.toHaveCSS("border-radius", "0px");
       const pages = page.locator(".ant-pagination");
