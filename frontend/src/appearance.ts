@@ -13,11 +13,14 @@ function apply(appearance: string) {
   const token = (name: string) => style.getPropertyValue(`--${name}`).trim();
   const accent = token("accent"), muted = token("muted");
   const medium = Number(token("medium"));
+  const field = { colorBgContainer: token("control-bg") };
   const status = { colorSuccess: token("success"), colorError: token("danger"),
     colorWarning: token("warning"), colorInfo: token("info") };
   const config: ThemeConfig = {
     algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
     token: {
+      // Checkmarks, active tabs and keyboard focus use separate stroke widths.
+      lineWidth: 0, lineWidthBold: 2, lineWidthFocus: 2,
       colorPrimary: accent, colorLink: accent, colorPrimaryText: accent,
       colorInfo: accent, colorInfoBg: token("surface"), colorInfoBorder: token("border"),
       colorLinkHover: token("accent-hover"), colorLinkActive: token("accent-active"),
@@ -40,11 +43,15 @@ function apply(appearance: string) {
     },
     components: {
       Tag: status, Tooltip: { colorTextLightSolid: token("tooltip-text") },
-      Button: { fontWeight: medium, primaryShadow: "none", defaultShadow: "none" },
+      Button: { fontWeight: medium, primaryShadow: "none", defaultShadow: "none", dangerShadow: "none",
+        defaultBg: token("control-bg"), defaultHoverBg: token("control-hover"), defaultActiveBg: token("selected") },
+      Input: field, InputNumber: field,
+      Checkbox: { colorBgContainer: token("control-border"), colorWhite: token("on-accent") },
+      Radio: { buttonBg: token("control-bg"), buttonCheckedBg: token("selected") },
       Switch: { colorTextQuaternary: token("switch-off"), colorTextTertiary: token("switch-off-hover"), handleBg: token("on-accent") },
       Segmented: { itemSelectedBg: accent, itemSelectedColor: token("on-accent"), trackBg: token("hover") },
-      Select: { optionSelectedBg: token("selected"), optionSelectedColor: token("text") },
-      Table: { headerBg: token("bg"), headerColor: muted, rowHoverBg: token("hover"), cellPaddingBlock: 12 },
+      Select: { ...field, optionSelectedBg: token("selected"), optionSelectedColor: token("text") },
+      Table: { headerBg: token("control-bg"), headerColor: token("text"), headerSplitColor: "transparent", rowHoverBg: token("hover"), cellPaddingBlock: 12 },
     },
   };
   return { appearance, config };

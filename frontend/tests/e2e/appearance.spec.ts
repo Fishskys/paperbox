@@ -4,6 +4,24 @@ import { contrastFailures } from "./contrast";
 const paper = { paper_id: "appearance-paper", title: "A precision timing converter", authors: ["Alice Chen", "Bob Li"], year: 2020, venue: "IEEE Journal of Solid-State Circuits", doi: "10.1234/timing", abstract: "A converter with calibrated resolution.", status: "AWAITING_FILE", files: [] };
 
 for (const appearance of ["light", "dark"]) {
+  test(`${appearance} workspace controls and panels are borderless`, async ({ page }) => {
+    await page.addInitScript(value => localStorage.setItem("paperbox:theme", value), appearance);
+    await page.route("**/api/papers?*", route => route.fulfill({ json: { total: 40, papers: [paper], facets: {} } }));
+    await page.goto("/manage/library");
+    await expect(page.getByText(paper.title)).toBeVisible();
+    const gray = appearance === "dark" ? "rgb(60, 60, 60)" : "rgb(238, 238, 238)";
+    await expect(page.locator(".list-toolbar .ant-input-affix-wrapper").first()).toHaveCSS("background-color", gray);
+    await page.getByRole("button", { name: "连接与外观设置" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    const controls = page.locator(".topbar, .ant-btn, .ant-input-affix-wrapper, .ant-select, .ant-table-cell, .ant-drawer-header, .ant-radio-button-wrapper, .settings-section, .ant-pagination-item");
+    const bordered = await controls.evaluateAll(elements => elements.filter(el => getComputedStyle(el).borderWidth !== "0px").map(el => el.className));
+    expect(bordered).toEqual([]);
+    await page.goto("/imports/new");
+    const upload = page.locator(".ant-upload-drag").first();
+    await expect(upload).toHaveCSS("border-width", "0px");
+    await upload.hover();
+    await expect(upload).toHaveCSS("border-width", "0px");
+  });
   test(`${appearance} search tables share neutral headers and borderless pagination`, async ({ page }) => {
     await page.addInitScript(value => localStorage.setItem("paperbox:theme", value), appearance);
     await page.route("**/api/papers?*", route => route.fulfill({ json: { total: 40, papers: [paper], facets: {} } }));
@@ -97,6 +115,9 @@ for (const appearance of ["light", "dark"]) {
         // Finish component entrance transitions before sampling computed colors.
         await page.addStyleTag({ content: "*, *::before, *::after { animation: none !important; transition: none !important; }" });
         results[path] = await contrastFailures(page);
+        const borders = await page.locator(".ant-btn, .ant-table-cell, .ant-alert, .ant-tag, .ant-upload-drag, .ant-card, .ant-card-head, .ant-input-number, .ant-select, .ant-input-affix-wrapper").evaluateAll(elements =>
+          [...new Set(elements.filter(el => el.getClientRects().length && getComputedStyle(el).borderWidth !== "0px").map(el => el.classList[0]))]);
+        if (borders.length) results[path].push(`unexpected borders: ${borders.join(", ")}`);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
         if (overflow > 0) results[path].push(`overflow: ${overflow}px`);
         await page.screenshot({ path: testInfo.outputPath(`${path.replace(/[^\w-]/g, "-")}.png`) });
