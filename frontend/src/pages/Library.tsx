@@ -1,5 +1,5 @@
 import { App, Button, Drawer, Input, InputNumber, Select, Table, Tabs, Tag, Tooltip } from "antd";
-import { ArrowUpRight, Download, Info, Pencil, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Download, Info, Pencil, RefreshCw, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
@@ -102,6 +102,7 @@ export default function Library({
           key={`title-${params.get("q")}`}
           defaultValue={params.get("q") || ""}
           placeholder={conventional ? "输入检索内容" : "输入标题、DOI 或作者"}
+          enterButton={conventional ? <Button type="primary" title="搜索论文" aria-label="搜索论文" icon={<Search size={18} />} /> : false}
           allowClear
           onSearch={(value) => filter("q", value)}
         />
@@ -228,7 +229,7 @@ export default function Library({
             render: (_, paper) => <Tag color={hasOriginal(paper) ? "success" : "warning"}>{hasOriginal(paper) ? "有原文" : "待补充"}</Tag>,
           },
           {
-            title: conventional ? "" : "操作",
+            title: "操作",
             key: "actions",
             width: conventional ? 85 : 150,
             render: (_, paper) => !conventional ? <div className="inline">

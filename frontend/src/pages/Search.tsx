@@ -129,6 +129,10 @@ export default function Search() {
   function saveScroll() {
     scrollPositions.set(encoded, form.current?.closest(".workspace-main")?.scrollTop || 0);
   }
+  const pager = state.data && <Pagination className="search-pagination" align="end" responsive showLessItems showQuickJumper
+    current={Number(params.get("page") || 1)} pageSize={Number(params.get("top_k") || DEFAULT_TOP_K)}
+    total={state.data.recalled_papers ?? state.data.results.length} showSizeChanger={false}
+    onChange={(page) => { const next = new URLSearchParams(params); next.set("page", String(page)); setParams(next); }} />;
   return (
     <>
       <PageHeader
@@ -151,7 +155,6 @@ export default function Search() {
           <Input
             aria-label="查询内容"
             size="large"
-            prefix={<SearchIcon size={18} />}
             placeholder="搜索标题、主题或研究问题"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -161,10 +164,11 @@ export default function Search() {
             type="primary"
             size="large"
             htmlType="submit"
+            title="搜索论文"
+            aria-label="搜索论文"
+            icon={<SearchIcon size={18} />}
             loading={state.loading}
-          >
-            搜索论文
-          </Button>
+          />
         </div>
         <div className="search-options">
           <Segmented
@@ -269,10 +273,9 @@ export default function Search() {
             <span>重排：{({ not_requested: "未请求", disabled: "服务未启用", applied: "已执行", failed: "失败，使用召回排序", empty: "无候选结果" } as Record<string, string>)[state.data.rerank?.status || ""] || "状态未知"}</span>
             <span>改写：{state.data.rewrite?.applied ? "已执行" : "未执行"}</span>
           </div>
-          <Pagination current={Number(params.get("page") || 1)} pageSize={Number(params.get("top_k") || DEFAULT_TOP_K)}
-            total={state.data.recalled_papers ?? state.data.results.length} showSizeChanger={false}
-            onChange={(page) => { const next = new URLSearchParams(params); next.set("page", String(page)); setParams(next); }} />
+          {pager}
           {!!state.data.results.length && <DiscoveryList papers={state.data.results} saveScroll={saveScroll} />}
+          {!!state.data.results.length && pager}
           {!state.data.results.length && <Blank text="没有匹配的论文" />}
         </>
       )}

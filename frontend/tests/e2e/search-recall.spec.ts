@@ -26,16 +26,16 @@ test("pagination uses submitted page size until a new search is submitted", asyn
   await expect(page.getByRole("link", { name: "Result 0", exact: true })).toBeVisible();
   const pageSize = page.getByRole("spinbutton", { name: "每页结果数" });
   await pageSize.fill("10");
-  await expect(page.locator(".ant-pagination-item")).toHaveText(["1", "2"]);
+  await expect(page.locator(".ant-pagination-item")).toHaveText(["1", "2", "1", "2"]);
   expect(requests).toHaveLength(1);
-  await page.locator(".ant-pagination-item-2").click();
+  await page.locator(".ant-pagination-item-2").last().click();
   await expect(page.getByRole("link", { name: "Result 20", exact: true })).toBeVisible();
   expect(requests.at(-1)).toMatchObject({ top_k: 20, offset: 20 });
   await pageSize.fill("10");
   await page.getByRole("button", { name: "搜索论文" }).click();
   await expect.poll(() => requests.at(-1)).toMatchObject({ top_k: 10, offset: 0 });
-  await expect(page.locator(".ant-pagination-item")).toHaveText(["1", "2", "3", "4"]);
-  await page.locator(".ant-pagination-item-2").click();
+  await expect(page.locator(".ant-pagination-item")).toHaveText(["1", "2", "3", "4", "1", "2", "3", "4"]);
+  await page.locator(".ant-pagination-item-2").first().click();
   await expect(page.getByRole("link", { name: "Result 10", exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("link", { name: "Result 10", exact: true })).toBeVisible();
@@ -75,7 +75,7 @@ test("smart search preserves a paper recall pool across pages and reports rerank
   });
   await page.goto("/search?q=timing&mode=keyword&recall_k=35&top_k=20&rerank=true");
   await expect(page.getByText("重排：服务未启用", { exact: true })).toBeVisible();
-  await page.locator(".ant-pagination-item-2").click();
+  await page.locator(".ant-pagination-item-2").first().click();
   await expect(page.getByRole("link", { name: "Result 20", exact: true })).toBeVisible();
   expect(requests.at(-1)).toMatchObject({ recall_k: 35, top_k: 20, offset: 20, rewrite: false, backend: "native" });
   await page.reload();
@@ -100,7 +100,7 @@ test("reference exclusion defaults on and restores across pagination and reload"
   await exclude.click();
   await page.getByRole("button", { name: "搜索论文" }).click();
   await expect.poll(() => requests.at(-1)?.filters).toHaveProperty("include_references", true);
-  await page.locator(".ant-pagination-item-2").click();
+  await page.locator(".ant-pagination-item-2").first().click();
   await expect(page.getByRole("link", { name: "Result 20", exact: true })).toBeVisible();
   await page.reload();
   await expect(exclude).not.toBeChecked();

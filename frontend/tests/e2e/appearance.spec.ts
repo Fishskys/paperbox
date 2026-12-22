@@ -4,6 +4,59 @@ import { contrastFailures } from "./contrast";
 const paper = { paper_id: "appearance-paper", title: "A precision timing converter", authors: ["Alice Chen", "Bob Li"], year: 2020, venue: "IEEE Journal of Solid-State Circuits", doi: "10.1234/timing", abstract: "A converter with calibrated resolution.", status: "AWAITING_FILE", files: [] };
 
 for (const appearance of ["light", "dark"]) {
+  test(`${appearance} search tables share neutral headers and borderless pagination`, async ({ page }) => {
+    await page.addInitScript(value => localStorage.setItem("paperbox:theme", value), appearance);
+    await page.route("**/api/papers?*", route => route.fulfill({ json: { total: 40, papers: [paper], facets: {} } }));
+    await page.route("**/api/search", route => route.fulfill({ json: { total: 40, recalled_papers: 40, took_ms: 1, results: [{ ...paper, evidence: [] }] } }));
+    const gray = appearance === "dark" ? "rgb(60, 60, 60)" : "rgb(238, 238, 238)";
+    for (const path of ["/search/standard", "/search?q=timing&recall_k=40"]) {
+      await page.goto(path);
+      await expect(page.getByRole("columnheader", { name: "论文", exact: true })).toHaveCSS("background-color", gray);
+      const searchButton = page.getByRole("button", { name: "搜索论文" });
+      await expect(searchButton.locator("svg")).toBeVisible();
+      await expect(searchButton).toHaveCSS("background-color", gray);
+      const pages = page.locator(".ant-pagination");
+      await expect(pages).toHaveCount(2);
+      for (const pager of await pages.all()) {
+        await expect(pager.locator(".ant-pagination-item-active")).toHaveCSS("border-width", "0px");
+        const jump = pager.locator(".ant-pagination-options-quick-jumper input");
+        await expect(jump).toHaveCSS("background-color", gray);
+        await expect(jump).toHaveCSS("border-width", "0px");
+        await jump.focus();
+        await expect(jump).not.toHaveCSS("box-shadow", "none");
+        await jump.blur();
+        await expect(jump).toHaveCSS("box-shadow", "none");
+      }
+      await page.setViewportSize({width:390,height:844});
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+      await page.setViewportSize({width:1280,height:900});
+    }
+  });
+  test(`${appearance} search fields are neutral and shadowed only on focus`, async ({ page }) => {
+    await page.addInitScript(value => localStorage.setItem("paperbox:theme", value), appearance);
+    await page.route("**/api/papers?*", route => route.fulfill({ json: { total: 0, papers: [], facets: {} } }));
+    const gray = appearance === "dark" ? "rgb(60, 60, 60)" : "rgb(238, 238, 238)";
+    for (const path of ["/search", "/search/standard"]) {
+      await page.goto(path);
+      if (path === "/search") await page.getByText("筛选条件", { exact: true }).click();
+      const fields = page.locator(":is(.search-form, .catalog-toolbar, .catalog-filters) :is(.ant-input-affix-wrapper, .ant-input-number, .ant-select, label > input.ant-input)");
+      await expect(fields).toHaveCount(path === "/search" ? 9 : 8);
+      for (const field of await fields.all()) {
+        await expect(field).toHaveCSS("background-color", gray);
+        await expect(field).toHaveCSS("border-width", "0px");
+        await expect(field).toHaveCSS("box-shadow", "none");
+      }
+      const controls = page.locator(":is(.search-form, .catalog-toolbar, .catalog-filters) :is(.ant-input-number-action, .ant-input-search .ant-btn)");
+      for (const control of await controls.all()) await expect(control).toHaveCSS("border-width", "0px");
+      const search = page.locator(".search-row .ant-input-affix-wrapper, .catalog-toolbar .ant-input-affix-wrapper");
+      await search.hover();
+      await expect(search).toHaveCSS("box-shadow", "none");
+      await search.locator("input").focus();
+      await expect(search).not.toHaveCSS("box-shadow", "none");
+      await search.locator("input").blur();
+      await expect(search).toHaveCSS("box-shadow", "none");
+    }
+  });
   for (const [width, height] of [[1920, 1080], [1440, 900], [1366, 768], [390, 844]]) {
     test(`${appearance} pages have readable information at ${width}px`, async ({ page }, testInfo) => {
       test.setTimeout(90000);
