@@ -178,7 +178,7 @@ export default function PaperManagement({
       setOutcome({
         text: result.rejected.length
           ? `部分字段未保存：${result.rejected.join("、")}`
-          : "元数据已保存；检索中的信息需在重建索引后更新。",
+          : "元数据已保存，检索结果将自动同步。",
         warning: !!result.rejected.length,
       });
       if (!result.rejected.length) updateDirty(false);
@@ -245,7 +245,7 @@ export default function PaperManagement({
       } else if (action.kind === "clear") {
         await request(`${base}/metadata?dry_run=false`, { method: "DELETE" });
         setOutcome({
-          text: "元数据已清除，PDF 原文与正文保留；检索中的旧信息需在重建索引后更新。",
+          text: "元数据已清除，PDF 原文与正文保留，检索结果将自动同步。",
         });
       } else {
         const result = await post<ReextractReport>(

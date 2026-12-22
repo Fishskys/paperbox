@@ -229,7 +229,7 @@ test("library management edits only changed fields and previews destructive acti
   await expect(drawer.getByRole("button", { name: "保存元数据", exact: true })).toBeInViewport();
   await drawer.getByLabel("标题", { exact: true }).fill("Updated title");
   await drawer.getByRole("button", { name: "保存元数据", exact: true }).click();
-  await expect(drawer.getByText(/元数据已保存/)).toBeVisible();
+  await expect(drawer.getByText("元数据已保存，检索结果将自动同步。")).toBeVisible();
   expect(writes[0]).toEqual({
     method: "PATCH",
     path: "metadata",
@@ -265,6 +265,9 @@ test("library management edits only changed fields and previews destructive acti
   await confirmation
     .getByRole("button", { name: "确认执行", exact: true })
     .click();
+  await expect(
+    drawer.getByText("元数据已清除，PDF 原文与正文保留，检索结果将自动同步。"),
+  ).toBeVisible();
   await expect(
     drawer.getByRole("heading", { name: "未命名论文", exact: true }),
   ).toBeVisible();
