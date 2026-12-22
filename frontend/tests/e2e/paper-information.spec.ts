@@ -32,14 +32,15 @@ for (const width of [1440, 390, 320]) {
       await expect(dialog.getByRole("region", { name: "摘要", exact: true })).toContainText(paper.abstract);
       const citation = dialog.getByRole("region", { name: "引用", exact: true });
       await expect(citation.getByRole("button", { name: "复制引用", exact: true })).toHaveText("复制引用");
-      await expect(citation.getByRole("button", { name: "导出引用", exact: true })).toHaveText("导出引用");
+      await expect(citation.getByRole("button", { name: "引用格式", exact: true })).toHaveText("引用格式");
       await citation.getByRole("button", { name: "复制引用", exact: true }).click();
       await expect(page.getByText("引用已复制", { exact: true })).toBeVisible();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Alice Chen. A converter. 2020.");
-      const download = page.waitForEvent("download");
-      await citation.getByRole("button", { name: "导出引用", exact: true }).click();
-      await page.getByRole("menuitem", { name: "RIS (.ris)", exact: true }).click();
-      expect((await download).suggestedFilename()).toBe("paper-info-paper.ris");
+      await citation.getByRole("button", { name: "引用格式", exact: true }).click();
+      const content = page.getByRole("textbox", { name: "引用内容" });
+      await expect(content).toHaveValue("Alice Chen. A converter. 2020.");
+      await expect(content).toBeInViewport({ ratio: 0.99 });
+      await citation.getByRole("button", { name: "引用格式", exact: true }).click();
       expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       for (const button of await citation.getByRole("button").all()) {
         const box = await button.boundingBox();

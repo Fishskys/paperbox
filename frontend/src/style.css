@@ -693,6 +693,9 @@ body .ant-pagination {
 .paper-info-wide {
   grid-column: 1 / -1;
 }
+.citation-preview { width: min(420px, calc(100vw - 56px)); }
+.citation-preview .citation-actions { justify-content: space-between; margin-bottom: 12px; }
+.citation-preview textarea.ant-input { font: 13px/1.6 var(--mono); resize: vertical; }
 .citation-actions,
 .reader-actions {
   display: flex;
