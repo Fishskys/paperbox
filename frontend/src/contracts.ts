@@ -142,12 +142,16 @@ export type Accepted = {
 };
 export type FileResult = {
   filename: string;
+  entry?: string | null;
+  error_code?: string | null;
   status: string;
   job_id?: string | null;
   paper_id?: string | null;
   error_message?: string | null;
 };
 export type BatchAccepted = {
+  entries_ignored?: number;
+  entries_rejected?: number;
   results: FileResult[];
   accepted: number;
   duplicate: number;

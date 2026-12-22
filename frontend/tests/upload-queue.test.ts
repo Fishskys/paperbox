@@ -13,6 +13,23 @@ const accepted = (name = "paper.pdf"): BatchAccepted => ({
 });
 afterEach(() => vi.useRealTimers());
 
+it("keeps the archive report even when no PDFs were unpacked", async () => {
+  const report = { accepted: 0, duplicate: 0, rejected: 0, entries_ignored: 2, results: [] };
+  const queue = new UploadQueue(async () => report);
+  queue.add([file("empty.ZIP")]);
+  queue.start();
+  await vi.waitFor(() => expect(queue.snapshot()[0]).toMatchObject({ kind: "zip", state: "reported", report }));
+});
+
+it("does not automatically resend an archive after a rate limit", async () => {
+  const sender = vi.fn().mockRejectedValue(new ApiError(429, "busy", "0"));
+  const queue = new UploadQueue(sender);
+  queue.add([file("papers.zip")]);
+  queue.start();
+  await vi.waitFor(() => expect(queue.snapshot()[0].state).toBe("failed"));
+  expect(sender).toHaveBeenCalledTimes(1);
+});
+
 it("limits in-flight requests to two and stopping leaves submitted requests alive", async () => {
   const finish: (() => void)[] = [];
   const sender = vi.fn(

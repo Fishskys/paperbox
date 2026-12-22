@@ -41,7 +41,7 @@ test("uploads PDFs, follows the accepted job and opens the completed paper", asy
     .setInputFiles({
       name: "paper.pdf",
       mimeType: "application/pdf",
-      buffer: Buffer.from("test pdf"),
+      buffer: Buffer.from("%PDF-1.7 test pdf"),
     });
   await expect(page.getByText("等待上传", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "开始上传" }).click();

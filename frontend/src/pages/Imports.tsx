@@ -1,6 +1,7 @@
 import {
   App,
   Button,
+  Drawer,
   Input,
   Progress,
   Segmented,
@@ -11,6 +12,7 @@ import {
 import {
   ArrowUpRight,
   Archive,
+  Download,
   FolderOpen,
   FileText,
   Link as LinkIcon,
@@ -27,13 +29,15 @@ import { Blank, PageHeader } from "../components";
 import type { Accepted } from "../contracts";
 import { readerPath } from "../search-model";
 import { useUploads } from "../upload-context";
-import ServerImports from "../ServerImports";
+import ServerImports, { ImportReport, reportSummary } from "../ServerImports";
+import { downloadJson } from "../files";
 
 const labels = {
   waiting: "等待上传",
   uploading: "上传中",
   backoff: "等待重试",
   accepted: "已接收",
+  reported: "已返回报告",
   duplicate: "已在库中",
   failed: "失败",
   stopped: "已停止",
@@ -42,6 +46,8 @@ const labels = {
 export default function Imports() {
   const { queue, items } = useUploads();
   const [mode, setMode] = useState("files");
+  const [reportId, setReportId] = useState<string>();
+  const selected = items.find(item => item.id === reportId);
   const [url, setUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [accepted, setAccepted] = useState<Accepted | null>(null);
@@ -96,7 +102,7 @@ export default function Imports() {
           {
             label: (
               <span className="inline">
-                <UploadCloud size={15} /> PDF
+                <UploadCloud size={15} /> 文件导入
               </span>
             ),
             value: "files",
@@ -109,14 +115,13 @@ export default function Imports() {
             ),
             value: "url",
           },
-          { value: "archive", label: <span className="inline"><Archive size={15} /> ZIP</span> },
           { value: "directory", label: <span className="inline"><FolderOpen size={15} /> 目录</span> },
         ]}
       />
-      {mode === "archive" || mode === "directory" ? <ServerImports key={mode} mode={mode} /> : mode === "files" ? (
+      {mode === "directory" ? <ServerImports /> : mode === "files" ? (
         <div className="import-workspace">
           <Upload.Dragger
-            accept=".pdf,application/pdf"
+            accept=".pdf,.zip,application/pdf,application/zip,application/x-zip-compressed"
             multiple
             showUploadList={false}
             beforeUpload={(_, files) => {
@@ -125,8 +130,7 @@ export default function Imports() {
             }}
           >
             <UploadCloud size={34} className="upload-mark" />
-            <p className="upload-title">拖放 PDF 文件到这里</p>
-            <p className="muted">或点击选择文件</p>
+            <p className="upload-title">选择或拖放 PDF 和 ZIP 文件</p>
           </Upload.Dragger>
           <div className="upload-toolbar">
             <span className="muted">{items.length} 个文件</span>
@@ -158,7 +162,7 @@ export default function Imports() {
           {!items.length && <Blank text="暂无待传文件" />}
           {items.map((item) => (
             <div className="upload-row" key={item.id}>
-              <FileText size={20} className="muted" />
+              {item.kind === "zip" ? <Archive size={20} className="muted" /> : <FileText size={20} className="muted" />}
               <div className="upload-detail">
                 <strong>{item.file.name}</strong>
                 <div className="upload-meta">
@@ -176,6 +180,10 @@ export default function Imports() {
                       ? "等待接收"
                       : labels[item.state]}
                   </Tag>
+                  {item.report && <>
+                    <span>{reportSummary(item.report)}</span>
+                    <Button type="link" size="small" onClick={() => setReportId(item.id)}>查看报告</Button>
+                  </>}
                   {item.result?.job_id && (
                     <Link
                       to={`/manage/jobs?job=${encodeURIComponent(item.result.job_id)}`}
@@ -196,7 +204,7 @@ export default function Imports() {
                 )}
                 {item.error && <p className="upload-error">{item.error}</p>}
               </div>
-              {["failed", "stopped"].includes(item.state) && (
+              {item.kind !== "unsupported" && ["failed", "stopped"].includes(item.state) && (
                 <Button size="small" onClick={() => queue.retry(item.id)}>
                   重新排队
                 </Button>
@@ -211,6 +219,10 @@ export default function Imports() {
               )}
             </div>
           ))}
+          {selected?.report && <Drawer open size={760} title={selected.file.name} onClose={() => setReportId(undefined)}
+            extra={<Button icon={<Download size={16} />} onClick={() => downloadJson(selected.report, `paperbox-archive-report-${Date.now()}.json`)}>下载报告</Button>}>
+            <ImportReport report={selected.report} />
+          </Drawer>}
         </div>
       ) : (
         <div className="url-import">

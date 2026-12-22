@@ -10,11 +10,14 @@ import type { BatchAccepted, FileResult } from "./contracts";
 export type UploadItem = {
   id: string;
   file: File;
+  kind: "pdf" | "zip" | "unsupported";
+  report?: BatchAccepted;
   state:
     | "waiting"
     | "uploading"
     | "backoff"
     | "accepted"
+    | "reported"
     | "duplicate"
     | "failed"
     | "stopped";
@@ -42,12 +45,27 @@ export function retryDelay(
   return Math.min(30000, 1000 * 2 ** (attempt - 1));
 }
 
-export const sendFile: Sender = (file, progress) =>
-  new Promise((resolve, reject) => {
+function kindOf(file: File): UploadItem["kind"] {
+  if (/\.pdf$/i.test(file.name)) return "pdf";
+  if (/\.zip$/i.test(file.name)) return "zip";
+  return "unsupported";
+}
+
+export const sendFile: Sender = async (file, progress) => {
+  const archive = kindOf(file) === "zip";
+  const header = await file.slice(0, 1024).text();
+  const valid = archive
+    ? ["PK\x03\x04", "PK\x05\x06", "PK\x07\x08"].includes(header.slice(0, 4))
+    : header.includes("%PDF-");
+  if (!valid) throw new Error("文件内容与扩展名不符，请检查 PDF 或 ZIP 文件");
+  return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/papers/ingest/files");
+    xhr.open(
+      "POST",
+      archive ? "/api/papers/ingest/compressed" : "/api/papers/ingest/files",
+    );
     xhr.responseType = "json";
-    xhr.timeout = 120000;
+    xhr.timeout = archive ? 180000 : 120000;
     Object.entries(authHeaders()).forEach(([key, value]) =>
       xhr.setRequestHeader(key, value),
     );
@@ -72,9 +90,10 @@ export const sendFile: Sender = (file, progress) =>
       reject(new Error("未收到接收结果，请先检查任务列表再决定是否重传"));
     };
     const data = new FormData();
-    data.append("files", file);
+    data.append(archive ? "file" : "files", file);
     xhr.send(data);
   });
+};
 
 export class UploadQueue {
   private items: UploadItem[] = [];
@@ -103,16 +122,18 @@ export class UploadQueue {
   add(files: File[]) {
     this.items = [
       ...this.items,
-      ...files.map(
-        (file): UploadItem => ({
+      ...files.map((file): UploadItem => {
+        const kind = kindOf(file);
+        return {
           id: String(++this.sequence),
           file,
-          state: /\.pdf$/i.test(file.name) ? "waiting" : "failed",
+          kind,
+          state: kind === "unsupported" ? "failed" : "waiting",
           progress: 0,
           attempt: 0,
-          ...(!/\.pdf$/i.test(file.name) ? { error: "仅支持 PDF 文件" } : {}),
-        }),
-      ),
+          error: kind === "unsupported" ? "仅支持 PDF 或 ZIP 文件" : undefined,
+        };
+      }),
     ];
     this.emit();
     if (this.running) this.pump();
@@ -140,7 +161,10 @@ export class UploadQueue {
   retry(id: string) {
     if (
       this.items.some(
-        (item) => item.id === id && /\.pdf$/i.test(item.file.name),
+        (item) =>
+          item.id === id &&
+          item.kind !== "unsupported" &&
+          ["failed", "stopped"].includes(item.state),
       )
     )
       this.patch(id, {
@@ -188,6 +212,16 @@ export class UploadQueue {
         const response = await this.sender(item.file, (progress) =>
           this.patch(item.id, { progress }),
         );
+        if (item.kind === "zip") {
+          if (!Array.isArray(response?.results))
+            throw new Error("压缩包接收结果缺失，请检查任务列表");
+          this.patch(item.id, {
+            state: "reported",
+            report: response,
+            progress: 100,
+          });
+          return;
+        }
         const result = response.results?.[0];
         if (!result) throw new Error("接收结果缺失，请检查任务列表");
         if (result.status === "rejected")
@@ -212,6 +246,7 @@ export class UploadQueue {
         if (
           error instanceof ApiError &&
           error.status === 429 &&
+          item.kind === "pdf" &&
           attempt < 3 &&
           this.running
         ) {
