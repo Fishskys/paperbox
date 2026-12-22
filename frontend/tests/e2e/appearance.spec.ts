@@ -13,7 +13,8 @@ for (const appearance of ["light", "dark"]) {
     await expect(page.locator(".list-toolbar .ant-input-affix-wrapper").first()).toHaveCSS("background-color", gray);
     await page.getByRole("button", { name: "连接与外观设置" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    const controls = page.locator(".topbar, .ant-btn, .ant-input-affix-wrapper, .ant-select, .ant-table-cell, .ant-drawer-header, .ant-radio-button-wrapper, .settings-section, .ant-pagination-item");
+    await expect(page.locator('.ant-segmented[aria-label="外观"]')).toBeVisible();
+    const controls = page.locator(".topbar, .ant-btn, .ant-input-affix-wrapper, .ant-select, .ant-drawer-header, .ant-segmented, .settings-section, .ant-pagination-item");
     const bordered = await controls.evaluateAll(elements => elements.filter(el => getComputedStyle(el).borderWidth !== "0px").map(el => el.className));
     expect(bordered).toEqual([]);
     await page.goto("/imports/new");
@@ -24,12 +25,16 @@ for (const appearance of ["light", "dark"]) {
   });
   test(`${appearance} search tables share neutral headers and borderless pagination`, async ({ page }) => {
     await page.addInitScript(value => localStorage.setItem("paperbox:theme", value), appearance);
-    await page.route("**/api/papers?*", route => route.fulfill({ json: { total: 40, papers: [paper], facets: {} } }));
-    await page.route("**/api/search", route => route.fulfill({ json: { total: 40, recalled_papers: 40, took_ms: 1, results: [{ ...paper, evidence: [] }] } }));
+    const papers = [paper, { ...paper, paper_id: "second", title: "Second paper" }];
+    await page.route("**/api/papers?*", route => route.fulfill({ json: { total: 40, papers, facets: {} } }));
+    await page.route("**/api/search", route => route.fulfill({ json: { total: 40, recalled_papers: 40, took_ms: 1, results: papers.map(item => ({ ...item, evidence: [] })) } }));
     const gray = appearance === "dark" ? "rgb(60, 60, 60)" : "rgb(238, 238, 238)";
     for (const path of ["/search/standard", "/search?q=timing&recall_k=40"]) {
       await page.goto(path);
       await expect(page.getByRole("columnheader", { name: "论文", exact: true })).toHaveCSS("background-color", gray);
+      const header = page.getByRole("columnheader", { name: "论文", exact: true });
+      expect(await header.evaluate(el => getComputedStyle(el, "::before").backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+      await expect(page.locator(".ant-table-row + .ant-table-row td").first()).toHaveCSS("border-top-width", "1px");
       const searchButton = page.locator(".ant-input-affix-wrapper").getByRole("button", { name: "搜索论文" });
       await expect(searchButton.locator("svg")).toBeVisible();
       await expect(searchButton).toHaveCSS("background-color", gray);
@@ -115,7 +120,12 @@ for (const appearance of ["light", "dark"]) {
         // Finish component entrance transitions before sampling computed colors.
         await page.addStyleTag({ content: "*, *::before, *::after { animation: none !important; transition: none !important; }" });
         results[path] = await contrastFailures(page);
-        const borders = await page.locator(".ant-btn, .ant-table-cell, .ant-alert, .ant-tag, .ant-upload-drag, .ant-card, .ant-card-head, .ant-input-number, .ant-select, .ant-input-affix-wrapper").evaluateAll(elements =>
+        if (path === "/system/observability") {
+          const card = page.locator(".system-metric-card").first();
+          await expect(card).toHaveCSS("background-color", appearance === "dark" ? "rgb(60, 60, 60)" : "rgb(238, 238, 238)");
+          await expect(card).toHaveCSS("border-radius", "8px");
+        }
+        const borders = await page.locator(".ant-btn, .ant-table-cell:not(.paper-table *), .ant-alert, .ant-tag, .ant-upload-drag, .ant-card, .ant-card-head, .ant-input-number, .ant-select, .ant-input-affix-wrapper").evaluateAll(elements =>
           [...new Set(elements.filter(el => el.getClientRects().length && getComputedStyle(el).borderWidth !== "0px").map(el => el.classList[0]))]);
         if (borders.length) results[path].push(`unexpected borders: ${borders.join(", ")}`);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);

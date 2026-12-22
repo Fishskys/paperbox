@@ -57,7 +57,7 @@ export default function DiscoveryList({ papers, saveScroll }: {
     </div>}
     <div className="discovery" onKeyDown={e => { if (e.key === "Escape" && desktop) close(); }}>
       <div className="results">
-        <Table<Paper | SearchResult> className="data-table catalog-table" rowKey="paper_id" tableLayout="fixed"
+        <Table<Paper | SearchResult> className="data-table paper-table catalog-table" rowKey="paper_id" tableLayout="fixed"
           dataSource={ordered} pagination={false} rowClassName={paper => selected === paper.paper_id ? "selected-paper" : ""}
           columns={[{ title: "论文", key: "paper", render: (_, paper) => {
           const id = paper.paper_id;

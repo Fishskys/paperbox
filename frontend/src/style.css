@@ -109,6 +109,7 @@ strong, b { font-weight: var(--semibold); }
   grid-template-rows: 0fr;
   margin: 0 0 0 18px;
   padding-left: 5px;
+  border-left: 1px solid var(--border);
   opacity: 0;
   visibility: hidden;
   transition: grid-template-rows 220ms ease, margin 220ms ease, opacity 180ms ease, visibility 0s 220ms;
@@ -285,7 +286,7 @@ h1 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
-.system-metric-card.ant-card { border-radius: var(--radius); min-width: 0; }
+.system-metric-card.ant-card { background: var(--control-bg); border-radius: var(--radius); min-width: 0; }
 .system-metric-card .ant-card-head-wrapper { gap: 8px; flex-wrap: wrap; }
 .system-metric-card .ant-card-head-title { flex: 1 1 auto; white-space: normal; }
 .system-metric-card .ant-card-extra { margin-inline-start: 0; }
@@ -584,6 +585,10 @@ body .ant-pagination {
   & .ant-pagination-item-active { background: var(--selected); }
   & .ant-pagination-item-active a { color: var(--text); font-weight: var(--semibold); }
 }
+.paper-table .ant-table-thead > tr > th.ant-table-cell:not(:last-child):not(.ant-table-selection-column):not([colspan])::before {
+  background-color: var(--border);
+}
+.paper-table .ant-table-row + .ant-table-row > td { border-top: 1px solid var(--border); }
 .catalog-table .ant-table-pagination { align-items: center; }
 .catalog-table .ant-table-pagination .ant-pagination-total-text { height: auto; margin-inline-end: auto; }
 .catalog-table .ant-table-pagination ~ .ant-table-pagination .ant-pagination-total-text { display: none; }

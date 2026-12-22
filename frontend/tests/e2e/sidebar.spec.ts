@@ -133,6 +133,7 @@ test("navigation animates height and width and respects reduced motion", async (
   await expect(sidebar.locator(".nav-group-title")).toHaveCount(5);
   await expandNavigation(page, "检索");
   const menu = sidebar.locator(".nav-group-items").first();
+  await expect(menu).toHaveCSS("border-left-width", "1px");
   await expect(menu).not.toHaveAttribute("inert");
   expect(await menu.evaluate(el => getComputedStyle(el).transitionDuration)).toContain("0.22s");
   await sidebar.getByRole("button", { name: "收起侧栏", exact: true }).click();

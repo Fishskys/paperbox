@@ -7,7 +7,7 @@ import {
   Grid,
   Input,
   Modal,
-  Radio,
+  Segmented,
   Tooltip,
 } from "antd";
 import zhCN from "antd/locale/zh_CN";
@@ -324,16 +324,15 @@ function Workspace() {
         >
           <Form layout="vertical">
             <Form.Item label="外观 · 即时生效">
-              <Radio.Group
+              <Segmented
                 aria-label="外观"
-                optionType="button"
                 value={appearance}
                 options={[
                   { label: "跟随系统", value: "system" },
                   { label: "浅色", value: "light" },
                   { label: "深色", value: "dark" },
                 ]}
-                onChange={e => change(e.target.value)}
+                onChange={change}
               />
             </Form.Item>
             <section className="settings-section">

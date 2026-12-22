@@ -152,7 +152,7 @@ export default function Library({
         <Failure message={error} retry={() => setRefresh((v) => v + 1)} />
       )}
       <Table<Paper>
-        className={`data-table${conventional ? " catalog-table" : ""}`}
+        className={`data-table paper-table${conventional ? " catalog-table" : ""}`}
         rowKey="paper_id"
         rowSelection={selection && onSelectionChange ? {
           selectedRowKeys: selection.map(paper => paper.paper_id),
