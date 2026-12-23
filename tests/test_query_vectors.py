@@ -1,15 +1,15 @@
-from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Event
 
 import pytest
 
 from app.services import embedding_service as service
+from app.services import inference_cache
 
 
 @pytest.fixture(autouse=True)
 def isolated(monkeypatch):
-    monkeypatch.setattr(service, "_vectors", OrderedDict())
+    monkeypatch.setattr(service, "_vectors", inference_cache.InferenceCache())
     monkeypatch.setattr(service.settings, "query_vector_cache_size", 2)
 
 
@@ -54,7 +54,7 @@ def test_concurrent_inference(monkeypatch, fail):
             raise service.EmbeddingError("unavailable")
         return [[0.5]]
 
-    monkeypatch.setattr(service, "Future", TrackedFuture)
+    monkeypatch.setattr(inference_cache, "Future", TrackedFuture)
     monkeypatch.setattr(service, "embed_texts", infer)
     with ThreadPoolExecutor(2) as pool:
         jobs = [pool.submit(service.embed_text, "same") for _ in range(2)]
@@ -65,6 +65,13 @@ def test_concurrent_inference(monkeypatch, fail):
             else:
                 assert job.result() == [0.5]
     assert calls == ["same"]
-    assert not service._pending
+    assert not service._vectors._pending
     assert service.embed_text("same") == [0.5]
     assert len(calls) == 1 + int(fail)
+
+
+@pytest.mark.parametrize('value,width', [(0.5, 4), (0.1, 8)])
+def test_lossless_storage(monkeypatch, value, width):
+    monkeypatch.setattr(service, 'embed_texts', lambda *a, **kw: [[value]])
+    assert service.embed_text('x') == service.embed_text('x') == [value]
+    assert next(iter(service._vectors._values.values())).itemsize == width

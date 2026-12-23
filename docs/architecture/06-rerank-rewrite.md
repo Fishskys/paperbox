@@ -73,7 +73,7 @@
 4. `search_service.search_papers(retrieval_query, ..., rerank=request.rerank, telemetry=...)`（`clean_rewrite()`）。
 5. → `hybrid.search_chunks(...)`（`search_service.py`）→ `_first_stage_k(top_k, rerank)`（`hybrid.py`）：非精排 = `top_k`，精排 = `top_k × RERANK_CANDIDATES`。
 6. 一阶段：`keyword` → `_keyword_hits`；`semantic` → `_semantic_hits`（k 再 ×3）；`hybrid` → 两腿各取候选 ×5 后 `rrf_fuse`（`hybrid.py`）。
-7. `rerank=True` → `_apply_rerank(query, ordered, top_k)`（`app/search/hybrid.py`）→ `rerank_service.rerank_texts`（`app/search/hybrid.py`，**不传 `top_n`**）→ `httpx.post(RERANK_URL + "/v1/rerank")`（`rerank_service.py`，超时 `RERANK_TIMEOUT`）→ 容器 `rerank()` 分批推理（`infra/models.yaml`）→ `_parse_scores` 校验并降序（`rerank_service.py`）。
+7. `rerank=True` 时，`_apply_rerank` 调用 `rerank_service.rerank_texts`，不传 `top_n`。进程内 LRU 按端点、模型、`top_n` 和查询及有序截断候选的 SHA-256 摘要匹配，合并相同并发请求。未命中才请求 `/v1/rerank`，经 `_parse_scores` 校验降序后只保留索引和分数（每项 12 字节），不留原文。失败不缓存；检索、权限检查照常执行。同名模型更换权重后需重启 API。
 8. 回程：按 `rerank_score` 降序、同分回退一阶段位次（`hybrid.py`）；未被容器打分的 hit 追加到窗口尾部；`_normalize_rerank_scores`→ 截断 `top_k*2`；`telemetry` 回填；`hit.rank` 赋值与 `chunk search finished` 日志。
 9. `aggregate_papers(hits, top_k=top_k)`（`search_service.py`）→ `normalize_scores`→ `api.search` 组装 `SearchResult`/`SearchResponse`（`app/services/search_pipeline.py`）→ `_log_search` 落库（含 `rewritten_query`）。
 
@@ -115,6 +115,7 @@
 | `RERANK_MODEL` | `hindsight-ai/hs-rerank-1` | 请求与响应中的模型 ID | `app/core/inference.toml` |
 | `RERANK_URL` | `http://127.0.0.1:8090` | 精排容器基址，拼 `/v1/rerank`、`/health` | `app/core/config.py` |
 | `RERANK_TIMEOUT` | `60` | 等待时限（秒） | `app/core/config.py` |
+| `RERANK_CACHE_SIZE` | `128` | 精排批次数上限，0～4096，0 关闭缓存和并发合并 | `app/core/config.py` |
 | `RERANK_CANDIDATES` | `5` | 一阶段过取倍数，候选数 = `top_k × 此值` | `app/core/config.py` |
 | `batch_size` | `8` | 精排单次前向批量 | `infra/models.yaml` |
 | `RERANK_API_KEY` | 空 | 精排 Bearer 凭证 | `app/core/config.py` |

@@ -16,11 +16,15 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from hashlib import sha256
+from math import isfinite
+from struct import Struct
 
 import httpx
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.services.inference_cache import InferenceCache
 from app.services.inference_http import auth_headers, model_path
 
 logger = get_logger(__name__)
@@ -31,6 +35,8 @@ RERANK_PATH = "/v1/rerank"
 MAX_DOCUMENT_CHARS = 2000
 #: Health probes must not stall a caller (``/health`` is cheap).
 HEALTH_TIMEOUT = 2.0
+_SCORE = Struct('=Id')
+_scores = InferenceCache[bytes | None]()
 
 
 @dataclass(frozen=True)
@@ -77,6 +83,30 @@ def rerank_texts(
     if not documents:
         return []
 
+    capacity = settings.rerank_cache_size
+    if not capacity:
+        return _request_scores(query, documents, top_n)
+
+    digest = sha256()
+    for text in (query, *documents):
+        data = text.encode()
+        digest.update(len(data).to_bytes(8))
+        digest.update(data)
+    key = (_endpoint(RERANK_PATH), settings.rerank_model, top_n, digest.digest())
+
+    def infer() -> bytes | None:
+        scores = _request_scores(query, documents, top_n)
+        if scores is None:
+            return None
+        return b''.join(_SCORE.pack(item.index, item.score) for item in scores)
+
+    packed = _scores.get(key, capacity, infer)
+    if packed is None:
+        return None
+    return [RerankScore(index, score) for index, score in _SCORE.iter_unpack(packed)]
+
+
+def _request_scores(query: str, documents: list[str], top_n: int | None) -> list[RerankScore] | None:
     payload: dict[str, object] = {"model": settings.rerank_model, "query": query, "documents": documents}
     if top_n is not None:
         payload["top_n"] = int(top_n)
@@ -103,10 +133,7 @@ def rerank_texts(
         )
         return None
 
-    scores = _parse_scores(body, len(documents), top_n)
-    if scores is None:
-        return None
-    return scores
+    return _parse_scores(body, len(documents), top_n)
 
 
 def _parse_scores(body: object, expected: int, top_n: int | None = None) -> list[RerankScore] | None:
@@ -127,6 +154,7 @@ def _parse_scores(body: object, expected: int, top_n: int | None = None) -> list
         return None
 
     parsed: list[RerankScore] = []
+    seen: set[int] = set()
     for item in raw:
         if not isinstance(item, dict):
             logger.warning("rerank result entry is not an object")
@@ -139,6 +167,10 @@ def _parse_scores(body: object, expected: int, top_n: int | None = None) -> list
         if not isinstance(score, (int, float)) or isinstance(score, bool):
             logger.warning("rerank result is missing a numeric score")
             return None
+        if index in seen or not isfinite(score):
+            logger.warning("rerank returned a duplicate index or non-finite score")
+            return None
+        seen.add(index)
         if not 0 <= index < expected:
             logger.warning("rerank result index %s is out of range", index)
             return None

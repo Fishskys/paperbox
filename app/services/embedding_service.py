@@ -15,16 +15,14 @@ from __future__ import annotations
 
 import time
 from array import array
-from collections import OrderedDict
 from collections.abc import Sequence
-from concurrent.futures import Future
 from hashlib import sha256
-from threading import Lock
 
 import httpx
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.services.inference_cache import InferenceCache
 from app.services.inference_http import auth_headers, model_path
 
 logger = get_logger(__name__)
@@ -165,10 +163,7 @@ def embed_texts(
     return vectors
 
 
-_cache_lock = Lock()
-_QueryKey = tuple[str, str, int, bytes]
-_vectors: OrderedDict[_QueryKey, array] = OrderedDict()
-_pending: dict[_QueryKey, Future[array]] = {}
+_vectors = InferenceCache[array]()
 
 
 def embed_text(text: str, input_type: str = "query", title: str | None = None) -> list[float]:
@@ -183,33 +178,13 @@ def embed_text(text: str, input_type: str = "query", title: str | None = None) -
 
     key = (_endpoint(), settings.embedding_model, settings.embedding_dimension,
            sha256(text.encode()).digest())
-    with _cache_lock:
-        if key in _vectors:
-            _vectors.move_to_end(key)
-            return _vectors[key].tolist()
-        future = _pending.get(key)
-        leader = future is None
-        if future is None:
-            future = _pending[key] = Future()
-    if not leader:
-        return future.result().tolist()
 
-    # Never hold the cache lock across inference; unrelated queries can progress.
-    try:
-        vector = array('d', embed_texts([text], input_type=input_type, title=title)[0])
-        with _cache_lock:
-            _vectors[key] = vector
-            while len(_vectors) > capacity:
-                _vectors.popitem(last=False)
-    except BaseException as exc:
-        future.set_exception(exc)
-        raise
-    else:
-        future.set_result(vector)
-        return vector.tolist()
-    finally:
-        with _cache_lock:
-            del _pending[key]
+    def infer() -> array:
+        values = embed_texts([text], input_type=input_type, title=title)[0]
+        compact = array('f', values)
+        return compact if compact.tolist() == values else array('d', values)
+
+    return _vectors.get(key, capacity, infer).tolist()
 
 
 def embedding_metadata() -> dict[str, object]:

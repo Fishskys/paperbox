@@ -17,6 +17,48 @@ from app.services import rerank_service
 from app.services.rerank_service import RerankScore
 
 
+@pytest.fixture(autouse=True)
+def isolated_scores(monkeypatch):
+    monkeypatch.setattr(rerank_service, '_scores', rerank_service.InferenceCache())
+    monkeypatch.setattr(settings, 'rerank_cache_size', 2)
+
+
+def test_cache_matches_exact_payload(monkeypatch):
+    calls = []
+
+    def infer(*args):
+        calls.append(args)
+        return [RerankScore(1, 0.123456789)]
+
+    monkeypatch.setattr(rerank_service, '_request_scores', infer)
+    rank = rerank_service.rerank_texts
+    rank('q', ['a', 'bc'], 1).clear()
+    assert rank('q', ['a', 'bc'], 1) == [RerankScore(1, 0.123456789)]
+    rank('q', ['ab', 'c'], 1)
+    rank('q', ['c', 'ab'], 1)
+    rank('q', ['a', 'bc'], 1)  # evicted
+    rank('q', ['a', 'bc'])
+    monkeypatch.setattr(settings, 'rerank_model', 'new')
+    rank('q', ['a', 'bc'])
+    monkeypatch.setattr(settings, 'rerank_cache_size', 0)
+    rank('q', ['a', 'bc'])
+    assert len(calls) == 7
+
+
+def test_bad_scores_are_not_cached(monkeypatch):
+    replies = iter([(0, 1), (1, float('nan')), (1, 2)])
+
+    def post(*args, **kwargs):
+        index, score = next(replies)
+        return FakeResponse({'results': [{'index': 0, 'score': 1}, {'index': index, 'score': score}]})
+
+    monkeypatch.setattr(httpx, 'post', post)
+    rank = rerank_service.rerank_texts
+    assert rank('q', ['a', 'b']) is None
+    assert rank('q', ['a', 'b']) is None
+    assert rank('q', ['a', 'b']) == [RerankScore(1, 2), RerankScore(0, 1)]
+
+
 def make_hit(chunk_id: str, score: float, text: str = "some chunk text") -> hybrid.ChunkHit:
     return hybrid.ChunkHit(
         chunk_id=chunk_id,

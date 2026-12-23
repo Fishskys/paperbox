@@ -183,6 +183,7 @@ class Settings(BaseSettings):
     rerank_api_key: str = Field(default="", alias="RERANK_API_KEY")
     rerank_url: str = Field(default="http://127.0.0.1:8090", alias="RERANK_URL")
     rerank_timeout: float = Field(default=60.0, alias="RERANK_TIMEOUT")
+    rerank_cache_size: int = Field(default=128, ge=0, le=4096, alias="RERANK_CACHE_SIZE")
     #: Candidate over-fetch factor before reranking (top_k * this).
     rerank_candidates: int = Field(default=5, alias="RERANK_CANDIDATES")
 
