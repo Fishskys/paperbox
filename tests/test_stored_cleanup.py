@@ -113,6 +113,7 @@ def test_staging_object_is_deleted_after_stored(factory, stubbed_pipeline, stora
     job = read_job(factory, job_id)
     assert job.stage == "COMPLETED"
     assert storage_calls["deleted"] == [STAGING_KEY]
+    assert storage_calls["downloaded"] == [STAGING_KEY]
 
 
 def test_the_permanent_copy_has_the_same_bytes_as_the_staging_one(
@@ -155,6 +156,8 @@ def test_a_url_job_has_nothing_to_clean_up(factory, stubbed_pipeline, storage_ca
     )
     run_job(monkeypatch, factory, job_id)
 
+    assert read_job(factory, job_id).stage == "COMPLETED"
+    assert storage_calls["downloaded"] == []
     assert storage_calls["deleted"] == []
 
 

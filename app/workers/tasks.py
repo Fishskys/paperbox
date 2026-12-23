@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import select
@@ -34,12 +34,23 @@ from app.db.session import SessionLocal
 from app.parsing.chunking import CHUNK_MODE_SEMANTIC, chunk_markdown
 from app.parsing.pdf import extract_embedded_metadata, extract_pages
 from app.search import opensearch, snapshot
-from app.services import degradation_service, embedding_service, ingestion_audit
+from app.services import (
+    degradation_service,
+    embedding_service,
+    ingestion_audit,
+    metadata_matcher,
+    metadata_reextract,
+    metadata_service,
+    metadata_shell,
+    metadata_sources,
+    object_storage,
+    original_attachment,
+    paper_service,
+    paper_tasks,
+    parser_service,
+    provenance_service,
+)
 from app.services import ingestion_service as ingest
-from app.services import metadata_matcher
-from app.services import metadata_reextract, metadata_service, metadata_shell, metadata_sources
-from app.services import object_storage, paper_service, parser_service, provenance_service
-from app.services import original_attachment, paper_tasks
 
 logger = get_logger(__name__)
 
@@ -102,7 +113,7 @@ def reindex_paper(
 
     try:
         _run_pipeline(session, job, paper, record.object_key, dedupe=False)
-    except Exception as exc:  # noqa: BLE001 - mirror the ingestion path
+    except Exception as exc:
         _record_failure(session, job.id, exc)
         raise
     return job
@@ -121,7 +132,7 @@ def run_reindex_job(job_id: str) -> None:
             session.commit()
             return
         reindex_paper(session, job.paper_id, job=job)
-    except Exception as exc:  # noqa: BLE001 - record and swallow: this is a worker
+    except Exception as exc:
         logger.exception("reindex job %s failed", job_id)
         _record_failure(session, job_id, exc)
     finally:
@@ -138,7 +149,7 @@ def run_ingestion_job(job_id: str) -> None:
             return
         try:
             outcome = _process_job(session, job)
-        except Exception as exc:  # noqa: BLE001 - the job row records the failure
+        except Exception as exc:
             session.rollback()
             logger.exception("ingestion job %s failed", job_id)
             _record_failure(session, job_id, exc)
@@ -304,7 +315,10 @@ def _process_job(session: Session, job) -> PayloadOutcome:
     _cleanup_source(source, payload, payload.get("object_key"))
 
     try:
-        _run_pipeline(session, job, paper, stored.object_key, file_record=file_record)
+        _run_pipeline(
+            session, job, paper, stored.object_key,
+            file_record=file_record, data=source.take_data(),
+        )
     except Exception:
         session.rollback()
         raise
@@ -334,11 +348,11 @@ def _attach_original(session: Session, job: IngestionJob, source: _Source) -> Pa
     job.payload = {**payload, "attachment_stored": True}
     session.commit()
     _cleanup_source(source, payload, payload.get("object_key"))
-    _run_pipeline(session, job, paper, stored.object_key, dedupe=False)
+    _run_pipeline(session, job, paper, stored.object_key, dedupe=False, data=source.take_data())
     return PayloadOutcome(paper_id=paper.id)
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Source:
     """Where the PDF bytes come from, plus the digest the dedupe needs.
 
@@ -352,6 +366,11 @@ class _Source:
     sha256: str
     data: bytes | None = None
     local_path: Path | None = None
+
+    def take_data(self) -> bytes | None:
+        """Transfer ownership so the ingest caller doesn't pin the PDF during embedding."""
+        data, self.data = self.data, None
+        return data
 
 
 def _load_source(payload) -> _Source:
@@ -499,6 +518,7 @@ def _run_pipeline(
     *,
     dedupe: bool = True,
     file_record: PaperFile | None = None,
+    data: bytes | None = None,
 ) -> None:
     """PARSING -> CHUNKING -> EMBEDDING -> INDEXING for one stored paper.
 
@@ -531,7 +551,8 @@ def _run_pipeline(
 
     _advance_stage(session, job, STAGE_PARSING, PROGRESS_PARSING)
 
-    data = object_storage.download_bytes(object_key)
+    if data is None:
+        data = object_storage.download_bytes(object_key)
     # The metadata layer keeps working on pypdf's own pages (decision 2): its
     # heuristics need font sizes and line geometry, which markdown does not
     # carry, and both backends must produce the same metadata. ``PARSER_BACKEND``
@@ -559,6 +580,7 @@ def _run_pipeline(
 
     _reset_placeholder_title(session, paper, job)
     _backfill_metadata(session, paper, pages, data, filename=_source_filename(paper, job, file_record))
+    del pages
     _restore_placeholder_title(session, paper, job)
 
     # Parsing revealed DOI/arXiv/title, so the sha256 fingerprint can now be
@@ -583,7 +605,9 @@ def _run_pipeline(
         data,
         filename=object_key.rsplit("/", 1)[-1],
         on_degrade=degradations,
+        include_raw_json=False,
     )
+    del data
     # The stamp makes a mixed library visible (plan section 6.1 step 2): a degraded
     # parse stamps ``pypdf``, so "docling is unreachable" is queryable later.
     paper.parser_backend = bundle.backend
@@ -608,6 +632,7 @@ def _run_pipeline(
         page_break=settings.docling_page_break,
         on_degrade=degradations,
     )
+    del bundle
     if not chunks:
         raise ingest.IngestionError("parsing produced no chunks")
     # Snapshot the previous generation before it is deleted (review 2026-10-05,
@@ -631,7 +656,7 @@ def _run_pipeline(
             raise ingest.IngestionError(
                 f"embedding count mismatch: {len(vectors)} vectors for {len(rows)} chunks"
             )
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         _write_embeddings(session, paper, rows, vectors, now)
 
         _advance_stage(session, job, STAGE_INDEXING, PROGRESS_INDEXING)
@@ -975,7 +1000,7 @@ def _finish_non_primary(
     job.paper_id = paper.id
     job.stage = ingest.STAGE_COMPLETED
     job.progress = ingest.PROGRESS_COMPLETED
-    job.finished_at = datetime.now(timezone.utc)
+    job.finished_at = datetime.now(UTC)
     if previous_status and previous_status != paper_service.STATUS_PROCESSING:
         paper.status = previous_status
     session.commit()
@@ -1053,7 +1078,7 @@ def _backfill_metadata(
 
 
 def _source_filename(
-    paper: Paper, job: IngestionJob, file_record: "PaperFile | None" = None
+    paper: Paper, job: IngestionJob, file_record: PaperFile | None = None
 ) -> str | None:
     """The name of the PDF this ingest is working on (input to layer 3).
 
@@ -1166,7 +1191,7 @@ def _restore_chunks(session: Session, paper: Paper, snapshot: list[dict], *, job
                 "extra_fields": {"paper_id": paper.id, "chunks_restored": len(snapshot)}
             },
         )
-    except Exception:  # noqa: BLE001 - never mask the original failure
+    except Exception:
         session.rollback()
         logger.exception(
             "reindex compensation failed: PG/index may be left drifted",
@@ -1296,7 +1321,7 @@ def _record_failure(session: Session, job_id: str, exc: Exception) -> None:
             ):
                 paper.status = paper_service.STATUS_FAILED
         session.commit()
-    except Exception:  # noqa: BLE001 - nothing else we can do here
+    except Exception:
         logger.exception("could not record failure for job %s", job_id)
         session.rollback()
 
@@ -1308,13 +1333,13 @@ __all__ = [
     "PROGRESS_INDEXING",
     "PROGRESS_PARSING",
     "PROGRESS_STORED",
-    "PayloadOutcome",
     "STAGE_CHUNKING",
     "STAGE_DOWNLOADING",
     "STAGE_EMBEDDING",
     "STAGE_INDEXING",
     "STAGE_PARSING",
     "STAGE_STORED",
+    "PayloadOutcome",
     "reindex_paper",
     "remove_local_file",
     "run_ingestion_job",

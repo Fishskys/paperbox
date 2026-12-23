@@ -186,6 +186,18 @@ def test_native_artifacts_carry_no_docling_json() -> None:
 # --------------------------------------------------------------------------- #
 # replaying
 # --------------------------------------------------------------------------- #
+def test_markdown_only_preserves_json_without_reading_it() -> None:
+    store = FakeStore()
+    converter = CountingConverter(docling_result())
+    first = parse_docling(store, converter, include_raw_json=False)
+    second = parse_docling(store, converter, include_raw_json=False)
+    assert first.raw_json is second.raw_json is None
+    assert second.cache_hit and second.markdown == first.markdown
+    assert f"get:{JSON_KEY}" not in store.calls
+    assert parse_docling(store, converter).raw_json == DOCLING_JSON
+    assert converter.calls == 1
+
+
 def test_the_second_parse_replays_without_calling_the_backend() -> None:
     store = FakeStore()
     converter = CountingConverter(docling_result())

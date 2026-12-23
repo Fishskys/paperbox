@@ -26,12 +26,12 @@ import json
 import threading
 import time
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from importlib.metadata import version
 from typing import TYPE_CHECKING, Any, Protocol
 
 from app.core.config import PARSER_BACKENDS, settings
 from app.core.logging import get_logger
-from importlib.metadata import version
 from app.parsing import markdown as markdown_dialect
 from app.parsing.docling_client import (
     FORMULA_FALLBACK_REASON,
@@ -115,7 +115,7 @@ def degradation_codes(reason: str) -> list[str]:
     return codes or [CODE_PARSE_DEGRADED]
 
 
-def _report_degradation(bundle: ParseBundle, on_degrade: "DegradeSink | None") -> None:
+def _report_degradation(bundle: ParseBundle, on_degrade: DegradeSink | None) -> None:
     """Put every cause in ``bundle.degraded_reason`` into the ledger."""
     if on_degrade is None or not bundle.degraded_reason:
         return
@@ -151,7 +151,7 @@ def parse_pdf(
     backend: str | None = None,
     converter: Callable[..., DoclingResult] | None = None,
     page_range: str | None = None,
-    on_degrade: "DegradeSink | None" = None,
+    on_degrade: DegradeSink | None = None,
 ) -> ParseBundle:
     """Parse ``data`` with the chosen backend, degrading to pypdf on failure.
 
@@ -309,8 +309,8 @@ def _docling_convert(data: bytes, *, filename: str, page_range: str | None) -> D
 
 def _parse_with_pymupdf(data: bytes) -> ParseBundle:
     started = time.perf_counter()
-    from app.parsing.mupdf import invoke
     from app.parsing.markdown import PageSpan
+    from app.parsing.mupdf import invoke
 
     raw = invoke("parse", data)
     raw["spans"] = [PageSpan(**span) for span in raw["spans"]]
@@ -340,9 +340,10 @@ def parse_paper_file(
     page_range: str | None = None,
     store: ArtifactStore | None = None,
     cache: bool | None = None,
+    include_raw_json: bool = True,
     version_probe: Callable[[], str | None] | None = None,
     now: datetime | None = None,
-    on_degrade: "DegradeSink | None" = None,
+    on_degrade: DegradeSink | None = None,
 ) -> ParseBundle:
     """Parse ``data`` for ``paper_id``, replaying stored artifacts if possible.
 
@@ -377,6 +378,8 @@ def parse_paper_file(
         store: storage seam (:class:`ArtifactStore`); defaults to
             ``object_storage``. Tests inject a dict-backed fake.
         cache: override ``PARSER_CACHE`` for this call.
+        include_raw_json: return Docling JSON when available. Disabling this
+            skips its cache read without changing the stored artifacts.
         version_probe: test seam for the docling version check.
         now: injectable clock for the metadata timestamp.
         on_degrade: degradation sink (plan T7.3) handed to :func:`parse_pdf`;
@@ -414,6 +417,7 @@ def parse_paper_file(
             storage=storage,
             version_probe=version_probe,
             source_sha256=source_sha256,
+            include_raw_json=include_raw_json,
         )
         if cached is not None:
             return cached
@@ -434,8 +438,10 @@ def parse_paper_file(
             filename=filename,
             page_range=page_range,
             now=now,
-            source_sha256=hashlib.sha256(data).hexdigest(),
+            source_sha256=source_sha256,
         )
+    if not include_raw_json:
+        bundle.raw_json = None
     return bundle
 
 
@@ -471,6 +477,7 @@ def _load_cached_bundle(
     storage: ArtifactStore,
     version_probe: Callable[[], str | None] | None,
     source_sha256: str | None = None,
+    include_raw_json: bool = True,
 ) -> ParseBundle | None:
     started = time.perf_counter()
     meta_key = _artifact_key(paper_id, PARSE_META_ARTIFACT)
@@ -605,7 +612,7 @@ def _load_cached_bundle(
         degraded_reason=None,
         timings=timings,
         headings=_headings(meta.get("headings")),
-        raw_json=_cached_json(paper_id, artifacts, storage),
+        raw_json=_cached_json(paper_id, artifacts, storage) if include_raw_json else None,
         cache_hit=True,
     )
 
@@ -637,7 +644,7 @@ def _store_bundle(
         "page_range": page_range,
         "options": parse_options(),
         "source_sha256": source_sha256,
-        "created_at": (now or datetime.now(timezone.utc)).isoformat(),
+        "created_at": (now or datetime.now(UTC)).isoformat(),
         "timings": dict(bundle.timings),
         "headings": [list(item) for item in bundle.headings],
         "artifacts": {"markdown": markdown_key, "json": json_key},
