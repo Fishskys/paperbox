@@ -1,5 +1,46 @@
 # 评测闭环与运维部署
 
+## SSD 检索对照实验
+
+从仓库根目录执行 `uv run --frozen python -m scripts.benchmark_local_search`，只读扫描当前别名对应的单个物理索引。输出系统临时目录下的私有快照路径，包含论文文本与向量，不得分享。完整导出后才产生 `ready.json`。选择没有并发索引更新的时间段，计数检查无法发现等量替换。测试后删除本次快照；清空临时目录不影响服务。
+
+执行 `OPENBLAS_NUM_THREADS=4 uv run --frozen python -m scripts.benchmark_local_search --compare "$SNAPSHOT" --repeat 4`，其中 `SNAPSHOT` 是上述目录。对六条固定中英文查询测论文 Top 10，输出耗时矩阵（行 P50、P95，列 OpenSearch、本地，单位 ms）、交集数与双方返回数之和，以及基准进程累计峰值 RSS（含映射页，不含外部服务）。不含建库、预读、查询向量计算、精排、证据回填、日志和 API 开销。
+
+本地原型使用 FTS5 中文双字与英文词、FP32 全量 L2 最小距离，线上引擎使用标题加权 multi_match 和 kNN，均按论文去重。排名算法并不相同，交集不是相关性指标。本实验不切换生产后端。
+
+在 `--compare` 后加 `--evaluation` 可改用 `evals/queries.jsonl` 的查询，`labels_present` / `labels_total` 是当前快照与 `evals/labels.jsonl` 的论文 ID 覆盖数，不是命中率。脚本拒绝单位向量与非单位向量混用；该检查不能识别同尺度的不同权重。另以相同查询交替测量 `_source` 与 `docvalue_fields` 读取 `paper_id`，后者输出 `docvalues_p50_p95_ms` 和完整排名不一致次数 `docvalues_order_mismatches`。只取 ID 不能直接替代需要证据文本的接口。
+
+### 独立索引对照
+
+`--compare` 将第一轮查询、向量、论文映射和参考排名写入同一快照的 `reference.json` 与 `papers.npy`。只使用自己生成的可信快照，禁止混用不同导出目录的文件。以下命令在 Linux 上分别启动建库和查询进程，`benchmark` 组不随服务安装：
+
+```bash
+export OPENBLAS_NUM_THREADS=1
+uv run --frozen --group benchmark python -m scripts.benchmark_local_search --compare "$SNAPSHOT" --evaluation --repeat 1
+uv run --frozen --group benchmark python -m scripts.benchmark_search_indexes "$SNAPSHOT" text --build
+uv run --frozen --group benchmark python -m scripts.benchmark_search_indexes "$SNAPSHOT" vector --build
+uv run --frozen --group benchmark python -m scripts.benchmark_search_indexes "$SNAPSHOT" text
+uv run --frozen --group benchmark python -m scripts.benchmark_search_indexes "$SNAPSHOT" vector
+```
+
+- Tantivy 使用快照预分词、标题权重 2，不存原文。全文 `common / expected` 以 OpenSearch 的论文集合为参照。
+- Faiss IVF-SQ8 建库用 4 线程，查询用单线程。从 256 个分区中逐档增加探测数。`-fp32` 对候选分块按原始向量重算 L2，不会补回未入选的候选。向量 `common / expected` 以 FP32 全扫描为参照，`os_common` 为 OpenSearch 在同一参照上的单轮交集数。
+- 两路都先取 100 个分块，不足 10 篇时扩大候选集直到取满或耗尽。默认两轮，延迟含论文去重；`returned` 为总返回篇次。峰值 RSS 是所在进程的累计高水位，不含独立的系统文件缓存。`index_mib` 只计索引本体，不含映射和回读所需原始向量。
+
+**实测样本（2026-12-23）**：6,522 篇、165,075 个分块，未归一化的 1,024 维 E5。60 条查询，OpenSearch 使用 doc values 单轮，本地两轮。仅测论文 ID，非 API 端到端。30 个标注论文 ID 均不在快照中，不能据此判定人工相关性。
+
+| 检索 | P50 / P95 (ms) | 对照论文 Top 10 重合率 |
+|---|---:|---:|
+| OpenSearch 全文 | 19.87 / 31.11 | 全文参照 |
+| Tantivy | 2.00 / 3.14 | 43.7% |
+| OpenSearch 向量 | 12.90 / 17.72 | 精确 L2 的 80.0% |
+| IVF-SQ8 探测 32 | 2.81 / 3.84 | 76.3% |
+| IVF-SQ8 探测 64 | 6.71 / 8.11 | 90.7% |
+| IVF-SQ8 探测 128 | 16.65 / 18.60 | 97.7% |
+| IVF-SQ8 探测 256 + FP32 | 33.65 / 34.33 | 100% |
+
+导出并生成 FTS5 快照耗时 423.79 秒。其后并行建库：Tantivy 6.64 秒、38.69 MiB，Faiss 9.65 秒、163.48 MiB。独立查询进程峰值分别为 78.2 和 216.4 MiB。探测 64 个分区时 FP32 回读没有增加交集，不必为这一档单独保留 644.82 MiB 原始向量副本。
+
 | 项 | 内容 |
 |---|---|
 | 状态 | 依据 commit `54048a3` 的工作树实测（2026-09-22） |
