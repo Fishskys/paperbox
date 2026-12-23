@@ -9,6 +9,10 @@ Paperbox 负责切块、选择模型和提供上下文；独立的 local-onnx �
 3. [应用配置](../../.env.example) 的 `EMBEDDING_URL` 和 `RERANK_URL` 使用根地址，不带 `/v1`。本机默认 `http://127.0.0.1:8090`，同一容器网络可用 `http://embedding:8090`。服务默认仅向宿主机回环地址发布。启用 `LOCAL_ONNX_API_KEY` 时分别设置 `EMBEDDING_API_KEY` 与 `RERANK_API_KEY`。
 4. 在根 `.env` 设置 `EMBEDDING_MODEL`、`EMBEDDING_DIMENSION` 和 `RERANK_MODEL`，覆盖[默认配置](../../app/core/inference.toml)。重启 API。`EMBEDDING_BATCH_SIZE` 不得超过服务 `MAX_BATCH`（本部署均为 16），模型的 `batch_size` 独立控制单次前向条数。
 
+## CPU 与内存
+
+Paperbox 的推理容器默认 `ORT_THREADS=4`，与请求并发 `INFERENCE_WORKERS=2` 分开设置。`INFERENCE_MALLOC_ARENA_MAX=4` 映射为容器内的 `MALLOC_ARENA_MAX`，限制 glibc 分配池数量，不是内存上限。比较不同配置时分别测量单条查询、批量请求和空闲卸载后的 RSS。默认空闲期为 86400 秒，验证回收时可在独立容器中缩短 `IDLE_TTL_SECONDS`。
+
 ## 调用契约
 
 - `POST /v1/embeddings` 传 `model`、`input`、`input_type`。查询为 `query`，切块为 `document`。仅文档且 `EMBEDDING_SEND_TITLE=true` 时传可用标题。服务按清单展开前缀，不含 `{title}` 就忽略标题。默认 E5 无前缀，mean 池化后输出 1024 维 L2 单位向量。应用校验返回模型、顺序、条数与维度。
