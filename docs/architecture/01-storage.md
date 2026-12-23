@@ -1,5 +1,7 @@
 # 存储层（PostgreSQL / MinIO / OpenSearch）
 
+分块索引在 `build_mapping` 中显式设置 `index.search.concurrent_segment_search.mode=none`，避免多段并发归并导致原生混合检索中同一查询的候选和顺序波动。该设置仅约束单次查询的分段执行，不限制不同请求并发。已有索引可通过 `PUT /<index>/_settings` 动态设置，无需重建。
+
 | 项 | 内容 |
 |---|---|
 | 状态 | 依据 commit 54048a3 的工作树实测（2026-09-22） |

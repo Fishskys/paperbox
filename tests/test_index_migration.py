@@ -78,6 +78,7 @@ def test_index_settings_still_enable_knn() -> None:
     assert settings_body["knn"] is True
     assert settings_body["number_of_shards"] == 1
     assert settings_body["number_of_replicas"] == 0
+    assert settings_body["search.concurrent_segment_search.mode"] == "none"
 
 
 # --------------------------------------------------------------------------- #
@@ -133,7 +134,7 @@ def test_alias_swap_body_does_not_remove_the_target_from_itself() -> None:
         "paper_chunks_v2", "paper_chunks_v2", "paper_chunks_current"
     )
 
-    assert [list(action)[0] for action in body["actions"]] == ["add"]
+    assert [next(iter(action)) for action in body["actions"]] == ["add"]
 
 
 @pytest.mark.parametrize(

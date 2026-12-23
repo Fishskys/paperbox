@@ -158,6 +158,8 @@ def build_mapping() -> dict:
                 "knn": True,
                 "number_of_shards": 1,
                 "number_of_replicas": 0,
+                # Keep native hybrid collapse stable across segment schedules.
+                "search.concurrent_segment_search.mode": "none",
             }
         },
         "mappings": {
