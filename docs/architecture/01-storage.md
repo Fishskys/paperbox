@@ -155,7 +155,8 @@ venues ──CASCADE──> venue_editions
 | `INGEST_ARCHIVE_TMP_DIR` | `""` → 系统 temp | 解包根目录 | `app/core/config.py`；`.env.example` |
 | `INGEST_ARCHIVE_TTL_HOURS` | `24` | 解包目录保留期 | `app/core/config.py` |
 | `INGEST_GC_INTERVAL_S` | `300` | GC 间隔，启动即跑一次 | `app/core/config.py`；`app/workers/housekeeping.py` |
-| `OPENSEARCH_JAVA_OPTS` | `-Xms1g -Xmx1g` | 单节点 JVM 堆 | `infra/docker-compose.yml` |
+| `OPENSEARCH_JAVA_OPTS` | `-Xms256m -Xmx512m -XX:ActiveProcessorCount=8` | 单节点初始堆、最大堆及 JVM 可见处理器数；批量重建时监测堆压力和拒绝请求数 | `infra/docker-compose.yml` |
+| `OPENSEARCH_MALLOC_ARENA_MAX` | `4` | 仅在 OpenSearch 容器内设置 `MALLOC_ARENA_MAX`，限制 glibc 分配池数量，不是进程内存上限 | `infra/docker-compose.yml` |
 | `OPENSEARCH_BACKUP_DIR` | `./data/opensearch-backups` | 快照仓库落点（挂到容器 `/mnt/backups`，与 `-Epath.repo` 成对） | `infra/docker-compose.yml`；`infra/.env:15` |
 | 快照策略 | `paperbox-daily`（`30 3 * * *` Asia/Shanghai，留 14 份/30 天） | SM 定时快照：`paper_chunks_*,search-relevance-*` | `scripts/setup_snapshots.py`；真机 `_plugins/_sm/policies` |
 | 镜像/端口 | `postgres:15.2-alpine:5432`、`opensearchproject/opensearch:3.6.0:9200`、`minio/minio:RELEASE.2025-07-23T15-54-02Z-cpuv1:9000/9001` | 依赖版本与端口 | `infra/docker-compose.yml`，|

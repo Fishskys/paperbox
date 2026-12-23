@@ -42,7 +42,8 @@ services:
     environment:
       - discovery.type=single-node
       - bootstrap.memory_lock=false
-      - "OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g"
+      - "OPENSEARCH_JAVA_OPTS=${OPENSEARCH_JAVA_OPTS:--Xms256m -Xmx512m -XX:ActiveProcessorCount=8}"
+      - "MALLOC_ARENA_MAX=${OPENSEARCH_MALLOC_ARENA_MAX:-4}"
       - plugins.security.disabled=true
       - DISABLE_INSTALL_DEMO_CONFIG=true
       - OPENSEARCH_INITIAL_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD:-ChangeMe-Initial-Admin-2026!}
