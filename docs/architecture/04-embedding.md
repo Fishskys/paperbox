@@ -11,7 +11,9 @@ Paperbox 负责切块、选择模型和提供上下文；独立的 local-onnx �
 
 ## CPU 与内存
 
-Paperbox 的推理容器默认 `ORT_THREADS=4`，与请求并发 `INFERENCE_WORKERS=2` 分开设置。`INFERENCE_MALLOC_ARENA_MAX=4` 映射为容器内的 `MALLOC_ARENA_MAX`，限制 glibc 分配池数量，不是内存上限。比较不同配置时分别测量单条查询、批量请求和空闲卸载后的 RSS。默认空闲期为 86400 秒，验证回收时可在独立容器中缩短 `IDLE_TTL_SECONDS`。
+Paperbox 的推理容器默认 `ORT_THREADS=4`，与请求并发 `INFERENCE_WORKERS=2` 分开设置。`INFERENCE_BLAS_THREADS=1` 和 `INFERENCE_TOKENIZERS_PARALLELISM=false` 分别限制 OpenBLAS 和分词器的额外线程池。默认清单要求支持 `max_batch_tokens` 的 local-onnx 镜像。两个模型均在单个请求内按长度排序，每次前向最多 8 条、填充后预算为 512 个 token，单条超出预算时单独推理，不额外截断。HTTP 输入上限独立设置。自定义 `MODEL_CATALOG` 时以挂载的清单为准。
+
+`INFERENCE_MALLOC_ARENA_MAX=4` 映射为容器内的 `MALLOC_ARENA_MAX`，限制 glibc 分配池数量，不是内存上限。比较不同配置时分别测量单条查询、批量请求和空闲卸载后的 RSS。默认空闲期为 86400 秒，验证回收时可在独立容器中缩短 `IDLE_TTL_SECONDS`。
 
 ## 调用契约
 
