@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import tempfile
 import time
+import tomllib
 from functools import lru_cache
 from pathlib import Path
 
@@ -33,6 +34,7 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_INFERENCE = tomllib.loads(Path(__file__).with_name("inference.toml").read_text("utf-8"))
 
 #: Accepted values of ``PARSER_BACKEND``. ``docling`` is the new primary backend,
 #: ``pypdf`` the degradation backend (and the default until the acceptance run).
@@ -134,11 +136,13 @@ class Settings(BaseSettings):
     minio_secure: bool = Field(default=False, alias="MINIO_SECURE")
     minio_bucket: str = Field(default="paperbox", alias="MINIO_BUCKET")
 
-    # --- Embedding Server (external service, BAAI/bge-m3) ---
+    # --- Inference service ---
     embedding_url: str = Field(default="http://127.0.0.1:8090", alias="EMBEDDING_URL")
-    embedding_model: str = Field(default="BAAI/bge-m3", alias="EMBEDDING_MODEL")
-    embedding_dimension: int = Field(default=1024, alias="EMBEDDING_DIMENSION")
+    embedding_model: str = Field(default=_INFERENCE["embedding_model"], alias="EMBEDDING_MODEL", pattern=r"^\S+$")
+    embedding_dimension: int = Field(default=_INFERENCE["embedding_dimension"], alias="EMBEDDING_DIMENSION", gt=0)
+    embedding_send_title: bool = Field(default=True, alias="EMBEDDING_SEND_TITLE")
     embedding_batch_size: int = Field(default=16, alias="EMBEDDING_BATCH_SIZE")
+    query_vector_cache_size: int = Field(default=256, ge=0, le=4096, alias="QUERY_VECTOR_CACHE_SIZE")
     #: Per-batch HTTP timeout. The embedding container serializes inference
     #: behind a FIFO queue (T7.3), so a request can legitimately wait for the
     #: ones ahead of it: the timeout must exceed the worst-case queue wait,
@@ -146,14 +150,9 @@ class Settings(BaseSettings):
     embedding_timeout: float = Field(default=300.0, alias="EMBEDDING_TIMEOUT")
     embedding_max_retries: int = Field(default=2, alias="EMBEDDING_MAX_RETRIES")
     #: Which contract the **probe** speaks (``container`` | ``openai_compatible``).
-    #: The client keeps the container contract (``POST /embed``) either way: using
-    #: a third-party embedding API for real needs an adapter, which is separate
-    #: work. This only decides how ``/health`` judges the dependency.
     embedding_health_mode: str = Field(
         default=EMBEDDING_HEALTH_CONTAINER, alias="EMBEDDING_HEALTH_MODE"
     )
-    #: Credential for the probe in ``openai_compatible`` mode (unused by the
-    #: client, and only ever read when that mode is on).
     embedding_api_key: str = Field(default="", alias="EMBEDDING_API_KEY")
 
     # --- HTTP API ---
@@ -176,13 +175,14 @@ class Settings(BaseSettings):
     auth_read_access: str = Field(default="public", alias="AUTH_READ_ACCESS")
 
     # --- rerank (SPEC-P1 section D2) ---
-    #: Whether the embedding service exposes ``/rerank`` (server capability).
+    #: Enable cross-encoder reranking.
     rerank_enabled: bool = Field(default=True, alias="RERANK_ENABLED")
     rerank_model: str = Field(
-        default="Xenova/ms-marco-MiniLM-L-6-v2", alias="RERANK_MODEL"
+        default=_INFERENCE["rerank_model"], alias="RERANK_MODEL", pattern=r"^\S+$"
     )
+    rerank_api_key: str = Field(default="", alias="RERANK_API_KEY")
     rerank_url: str = Field(default="http://127.0.0.1:8090", alias="RERANK_URL")
-    rerank_timeout: float = Field(default=10.0, alias="RERANK_TIMEOUT")
+    rerank_timeout: float = Field(default=60.0, alias="RERANK_TIMEOUT")
     #: Candidate over-fetch factor before reranking (top_k * this).
     rerank_candidates: int = Field(default=5, alias="RERANK_CANDIDATES")
 
@@ -568,7 +568,7 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _check_docling_timeouts(self) -> "Settings":
+    def _check_docling_timeouts(self) -> Settings:
         """The server must abort before the client gives up.
 
         ``document_timeout`` is what stops a runaway conversion, so a client
@@ -582,7 +582,7 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _check_query_rewrite(self) -> "Settings":
+    def _check_query_rewrite(self) -> Settings:
         """Fail fast instead of silently degrading to no-rewrite."""
         if not self.query_rewrite_enabled:
             return self
@@ -602,7 +602,7 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _check_mcp(self) -> "Settings":
+    def _check_mcp(self) -> Settings:
         """MCP: never let the transport fall back to the SDK's localhost default.
 
         ``streamable_http_app()`` arms DNS-rebinding protection with a localhost
@@ -636,7 +636,7 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _check_auth(self) -> "Settings":
+    def _check_auth(self) -> Settings:
         """The well-known default key must never guard an authenticated service.
 
         With ``AUTH_ENABLED=true`` leaving ``PAPER_API_KEY=change-me`` means the

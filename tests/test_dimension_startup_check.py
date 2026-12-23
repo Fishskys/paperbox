@@ -64,13 +64,13 @@ def test_container_probe_returns_the_reported_dimension(monkeypatch) -> None:
             return {"model": "m", "dimension": 768}
 
     monkeypatch.setattr(
-        embedding_service.httpx, "get", lambda url, timeout: FakeResponse()
+        embedding_service.httpx, "get", lambda url, timeout, headers: FakeResponse()
     )
     assert embedding_service.container_dimension() == 768
 
 
 def test_container_probe_swallows_a_dead_container(monkeypatch) -> None:
-    def boom(url, timeout):
+    def boom(url, timeout, headers):
         raise ConnectionError("refused")
 
     monkeypatch.setattr(embedding_service.httpx, "get", boom)
@@ -85,7 +85,7 @@ def test_container_probe_treats_non_200_as_unknown(monkeypatch) -> None:
             raise AssertionError("a non-200 body must not be parsed")
 
     monkeypatch.setattr(
-        embedding_service.httpx, "get", lambda url, timeout: FakeResponse()
+        embedding_service.httpx, "get", lambda url, timeout, headers: FakeResponse()
     )
     assert embedding_service.container_dimension() is None
 
@@ -100,7 +100,7 @@ def test_container_probe_treats_a_null_dimension_as_unknown(monkeypatch) -> None
             return {"model": "m", "dimension": None}
 
     monkeypatch.setattr(
-        embedding_service.httpx, "get", lambda url, timeout: FakeResponse()
+        embedding_service.httpx, "get", lambda url, timeout, headers: FakeResponse()
     )
     assert embedding_service.container_dimension() is None
 

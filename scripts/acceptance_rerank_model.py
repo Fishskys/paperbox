@@ -61,13 +61,13 @@ def _env_value(key: str, default: str = "") -> str:
 
 
 def _wsl(args: list[str], timeout: float = 60.0) -> subprocess.CompletedProcess:
-    return subprocess.run(["wsl", *args], capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(["wsl", *args], capture_output=True, text=True, timeout=timeout, check=False)
 
 
 def _cgroup_bytes(container: str, path: str) -> int | None:
     try:
         return int(_wsl(["docker", "exec", container, "cat", path]).stdout.strip())
-    except Exception:
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
 
@@ -75,7 +75,7 @@ def _host_cgroup_dir(container: str) -> str | None:
     """The container's cgroup directory as seen from the WSL host."""
     try:
         cid = _wsl(["docker", "inspect", "-f", "{{.Id}}", container]).stdout.strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return None
     if not cid:
         return None
@@ -201,10 +201,14 @@ def main() -> int:
     api_key = _api_key()
     started = time.time()
 
-    with urllib.request.urlopen(f"{args.embedding_url}/health", timeout=60) as resp:
-        health = json.loads(resp.read())
-    with urllib.request.urlopen(f"{args.embedding_url}/info", timeout=60) as resp:
+    rerank_key = _env_value("RERANK_API_KEY")
+    model = _env_value("RERANK_MODEL")
+    request = urllib.request.Request(f"{args.embedding_url}/info")
+    if rerank_key:
+        request.add_header("Authorization", f"Bearer {rerank_key}")
+    with urllib.request.urlopen(request, timeout=60) as resp:
         info = json.loads(resp.read())
+    spec = next(m for m in info["models"] if m["id"] == model and m["type"] == "rerank")
 
     docs = _candidates(args.base_url, api_key, args.query, args.candidates)
     if not docs:
@@ -230,9 +234,9 @@ def main() -> int:
         round_seconds: float | None = None
         try:
             body = _post(
-                f"{args.embedding_url}/rerank",
-                {"query": args.query, "documents": docs},
-                api_key,
+                f"{args.embedding_url}/v1/rerank",
+                {"query": args.query, "documents": docs, "model": model},
+                rerank_key,
                 timeout=args.timeout,
             )
             results = body.get("results") or []
@@ -260,10 +264,9 @@ def main() -> int:
     peak_after = _cgroup_bytes(args.container, CGROUP_PEAK)
     report = {
         "label": args.label,
-        "rerank_model": health.get("rerank_model"),
-        "rerank_model_file": health.get("rerank_model_file"),
-        "rerank_loaded_after": health.get("rerank_loaded"),
-        "rerank_max_batch": info.get("rerank_max_batch"),
+        "rerank_model": model,
+        "rerank_model_file": spec["model_file"],
+        "rerank_max_batch": spec["batch_size"],
         "inference_workers": info.get("inference", {}).get("workers"),
         "candidates_per_call": len(docs),
         "rounds": args.rounds,

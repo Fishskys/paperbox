@@ -21,6 +21,8 @@ API 在宿主机运行时设置 `WEBUI_API_UPSTREAM=http://host.docker.internal:
 
 ## 2. 快速开始
 
+推理服务使用独立的 `local-onnx/server` 镜像。启动前在 local-onnx 源码目录执行 `docker build -t local-onnx/server .`，或在 `infra/.env` 配置 `LOCAL_ONNX_IMAGE`。默认向量模型为 `intfloat/multilingual-e5-large`，精排为 `hindsight-ai/hs-rerank-1`。在[模型清单](infra/models.yaml)登记模型，用根 `.env` 的 `EMBEDDING_MODEL`、`EMBEDDING_DIMENSION`、`RERANK_MODEL` 选用，见[部署与换模](docs/architecture/04-embedding.md)。
+
 **时区**：全栈统一 `Asia/Shanghai`（2026-10-10 起）。应用在导入期执行
 `os.environ.setdefault("TZ", "Asia/Shanghai")` + `time.tzset()`；`infra/docker-compose.yml`
 的五个服务各带 `TZ`（Postgres 另带 `PGTZ`），`cp infra/.env.example infra/.env` 时即可见。

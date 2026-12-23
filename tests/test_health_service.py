@@ -398,27 +398,25 @@ def test_the_container_mode_keeps_its_contract(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(settings, "embedding_url", "http://embed.test:8090", raising=False)
 
     spec = hs.embedding_spec()
-    assert spec.path == "/health" and spec.method == "GET"
+    assert spec.path == f"/v1/models/{settings.embedding_model}" and spec.method == "GET"
 
-    loaded = run(replace(spec, transport=transport(200, payload={"status": "ok", "loaded": True})))
+    loaded = run(replace(spec, transport=transport(200, payload={"type": "embedding", "id": settings.embedding_model, "dimension": settings.embedding_dimension})))
     assert loaded.status == hs.OK
 
 
-def test_a_container_that_has_not_loaded_its_model_is_unknown(
+def test_a_registered_cold_embedding_model_is_healthy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """答得上话 ≠ 能干活：容器 load 完模型前不能算 ok，也不该算 error。"""
     monkeypatch.setattr(settings, "embedding_health_mode", "container", raising=False)
 
     result = run(
         replace(
             hs.embedding_spec(),
-            transport=transport(200, payload={"status": "ok", "loaded": False}),
+            transport=transport(200, payload={"type": "embedding", "id": settings.embedding_model, "dimension_configured": settings.embedding_dimension, "loaded": False}),
         )
     )
 
-    assert result.status == hs.UNKNOWN
-    assert hs.is_degraded([result]) is True, "unknown 不是健康"
+    assert result.status == hs.OK
 
 
 def test_the_openai_mode_checks_the_vector_width(
@@ -536,7 +534,7 @@ def test_rerank_is_ok_when_the_model_is_there(monkeypatch: pytest.MonkeyPatch) -
             replace(
                 hs.rerank_spec(),
                 transport=transport(
-                    200, payload={"status": "ok", "rerank_model": "m", "rerank_loaded": True}
+                    200, payload={"type": "rerank", "id": settings.rerank_model, "loaded": True}
                 ),
             )
         )
@@ -545,19 +543,19 @@ def test_rerank_is_ok_when_the_model_is_there(monkeypatch: pytest.MonkeyPatch) -
     assert result.status == hs.OK
 
 
-def test_a_reranker_that_is_not_loaded_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_registered_cold_reranker_is_healthy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "rerank_enabled", True, raising=False)
 
     result = asyncio.run(
         hs.run_probe(
             replace(
                 hs.rerank_spec(),
-                transport=transport(200, payload={"status": "ok", "rerank_loaded": False}),
+                transport=transport(200, payload={"type": "rerank", "id": settings.rerank_model, "loaded": False}),
             )
         )
     )
 
-    assert result.status == hs.UNKNOWN
+    assert result.status == hs.OK
     assert hs.is_degraded([result]) is False, "可选项不影响 degraded"
 
 

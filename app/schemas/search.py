@@ -13,7 +13,7 @@ Request shape::
 Response shape::
 
     {"query": "...", "mode": "hybrid", "total": 12, "candidates": 25, "took_ms": 84.2,
-     "rerank": {"enabled": true, "model": "Xenova/ms-marco-MiniLM-L-6-v2",
+     "rerank": {"enabled": true, "model": "hindsight-ai/hs-rerank-1",
                 "took_ms": 37},
      "results": [{"paper_id": "...", "title": "...", "authors": ["..."],
                   "year": 2021, "venue": "ISSCC", "venue_year": 2021,

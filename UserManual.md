@@ -45,7 +45,8 @@ cd paperbox
 cp infra/.env.example infra/.env     # 容器配置
 cp .env.example .env                 # 应用配置
 
-# 3) 起依赖容器（postgres / opensearch / minio / embedding；要用本机 docling 就加 --profile local-docling）
+# 3) 先在独立 local-onnx 源码目录构建 local-onnx/server 镜像，或配置 LOCAL_ONNX_IMAGE。
+# 起依赖容器（postgres / opensearch / minio / embedding；要用本机 docling 就加 --profile local-docling）
 cd infra && docker compose up -d && cd ..
 
 # 4) Python 环境（按 uv.lock 建 .venv）
@@ -106,20 +107,19 @@ uv run python scripts/healthcheck.py
 
 | 变量名 | 作用 | 默认值 | 可选值 / 说明 |
 |---|---|---|---|
-| `EMBEDDING_URL` | 向量/精排推理服务地址 | `http://127.0.0.1:8090` | 与容器 `embedding` 的端口一致 |
-| `EMBEDDING_MODEL` | 向量模型名 | `intfloat/multilingual-e5-large` | 只作为记录与溯源（真正加载的模型由容器侧决定） |
+| `EMBEDDING_URL` | 推理根地址 | `http://127.0.0.1:8090` | 不带 `/v1` |
+| `EMBEDDING_MODEL` | 请求模型 | `intfloat/multilingual-e5-large` | 对应清单 ID |
 | `EMBEDDING_DIMENSION` | 向量维度 | `1024` | 必须与索引 `knn_vector.dimension` **和容器模型的实测输出维度**一致；启动时三方对账，不符拒绝启动（见 [#3.5](#35-使用中会遇到的问题) Q19） |
-| `EMBEDDING_BATCH_SIZE` | 单次 `/embed` 的文本数 | `16` | **必须与容器 `MAX_BATCH` 相同**（超批 422）；默认值也刻意低于第三方 embedding API 的单请求上限（实测 25 条） |
-| `EMBEDDING_HEALTH_MODE` | `/health` 判定 embedding 依赖用哪种契约 | `container` | `container` = 探容器自身的 `/health`；`openai_compatible` = 探第三方 `POST /embeddings`（判据含向量宽度断言）。**只影响探针判定**，客户端始终打容器的 `POST /embed` |
-| `EMBEDDING_API_KEY` | 第三方 embedding 探针的凭证 | 空 | 仅 `openai_compatible` 模式读取；留空时探针直接报 `error` 且不发请求 |
-| `EMBEDDING_TIMEOUT` | 单批 HTTP 超时（秒） | `300` | 必须大于最坏排队时间；容器把推理串在一条 FIFO 队列后 |
+| `EMBEDDING_BATCH_SIZE` | 每次请求条数 | `16` | 不超过 `MAX_BATCH` |
+| `EMBEDDING_SEND_TITLE` | 传递文档标题 | `true` | 由模型前缀决定是否使用 |
+| `EMBEDDING_HEALTH_MODE` | 探针模式 | `container` | 检查模型 ID、类型与维度 |
+| `EMBEDDING_API_KEY` / `RERANK_API_KEY` | 两个客户端的 Bearer 凭证 | 空 | 启用鉴权时设置 |
+| `EMBEDDING_TIMEOUT` | 单批等待秒数 | `300` | 含排队 |
 | `EMBEDDING_MAX_RETRIES` | 每批额外重试次数 | `2` | 退避 `0.5 × 2^n` 秒 |
 | `RERANK_ENABLED` | 是否具备精排能力 | `true` | 设为 `false` 时精排请求直接跳过（`rerank=true` 也无效） |
-| `RERANK_MODEL` | 精排（交叉编码器）模型名 | `temsa/mmarco-mMiniLMv2--H384-v1-onnx-cpu-qint8` | 可换内置档：`jinaai/jina-reranker-v2-base-multilingual`（中文优先、更重）、`Xenova/ms-marco-MiniLM-L-6-v2`（英文轻量） |
+| `RERANK_MODEL` | 精排模型 | `hindsight-ai/hs-rerank-1` | 对应清单 ID |
 | `RERANK_URL` | 精排服务地址 | `http://127.0.0.1:8090` | 与 `EMBEDDING_URL` 同服务 |
-
-> ⚠️ `RERANK_MODEL_FILE` / `RERANK_MAX_BATCH` 是**容器侧键**（写 `infra/.env`，见 [#1.4.4](#144-模型与资源embedding-容器)）——应用进程不读，> 写进根 `.env` 是空操作。
-| `RERANK_TIMEOUT` | 精排请求超时（秒） | `10` | 候选数 = `top_k × RERANK_CANDIDATES`；**设小了会让精排静默降级**（多语言档建议 `60`） |
+| `RERANK_TIMEOUT` | 精排超时 | `60` | 超时降级为一阶段排序 |
 | `RERANK_CANDIDATES` | 精排候选过取倍数 | `5` | 合法值 ≥1；候选池 = `top_k × 此值`，同时决定 native 路径每篇进精排的块数上限 |
 
 #### 1.3.3 检索行为
@@ -294,7 +294,7 @@ docker exec paperbox-postgres psql -U postgres -d paperbox -tAc "show timezone; 
 | `paperbox-postgres` | `postgres:15.2-alpine` | `5432` | `POSTGRES_DATA_DIR` | `pg_isready` | `POSTGRES_PASSWORD` 未设（必填） |
 | `paperbox-opensearch` | `opensearchproject/opensearch:3.6.0` | `9200` | `OPENSEARCH_DATA_DIR` + `OPENSEARCH_BACKUP_DIR` | `_cluster/health` | 内存不足；改了 `path.repo` 未重建容器 |
 | `paperbox-minio` | `minio/minio:RELEASE.2025-07-23T15-54-02Z-cpuv1` | `9000`（API）、`9001`（控制台） | `MINIO_DATA_DIR` | `/minio/health/live` | `MINIO_ROOT_USER/PASSWORD` 未设（必填） |
-| `paperbox-embedding` | 本地构建 `infra/embedding`（`paperbox/embedding-server:0.1`） | `8090` | `EMBEDDING_MODELS_DIR` | `/health` | 首次启动要下载模型（慢）；批次/线程配置过大会 OOM |
+| `paperbox-embedding` | `local-onnx/server` | `8090` | [部署与配置](docs/architecture/04-embedding.md) |
 | `paperbox-docling`（可选） | 官方 `quay.io/docling-project/docling-serve-cpu`（tag 见 compose 注释） | `8091→5001` | `DOCLING_DATA_DIR` | `/health` | 只带 `--profile local-docling` 才启动；内存上限给小了会被 OOM-kill |
 
 **时区**：五个服务统一 `TZ=${TZ:-Asia/Shanghai}`（缺省即 `Asia/Shanghai`，见 [#1.3.6](#136-分块)）。
@@ -328,14 +328,11 @@ Postgres 额外设 `PGTZ`，容器内的 `psql` 才不会退回 UTC。**MinIO �
 
 | 变量名 | 作用 | 默认值 | 可选值 / 说明 |
 |---|---|---|---|
-| `EMBEDDING_MODEL` | 向量模型 | `intfloat/multilingual-e5-large` | 1024 维、512 token 上限；换模型要新建索引 |
-| `RERANK_MODEL` | 精排模型 | `temsa/mmarco-mMiniLMv2--H384-v1-onnx-cpu-qint8` | 与根 `.env` 的 `RERANK_MODEL` 保持一致（否则响应里报的模型名与实际加载的不符） |
-| `RERANK_MODEL_FILE` | 非内置模型的 ONNX 文件 | `model.onnx` | 内置档（jina / ms-marco）请注释掉 |
-| `RERANK_MAX_BATCH` | 精排单次候选上限 | `4` | 内存随候选数增长；轻量英文档可回 `16` |
-| `MAX_BATCH` | `/embed` 单次文本数上限 | `16` | **必须与根 `.env` 的 `EMBEDDING_BATCH_SIZE` 相同** |
-| `ORT_THREADS` | 推理线程数（embedding 与 rerank 两个 ONNX 会话都按它设） | `4` | 调大会和同机其他服务抢 CPU，并可能触发 OOM；**留空/删掉这个键**会让 ONNX Runtime 按容器可见核数自己选（12 核机器 = 12 条），不是“恢复默认的 4” |
-| `INFERENCE_WORKERS` | 推理队列工作线程数 | `1` | 保持 1：并发不再抢内存，削峰交给队列 |
-| `INFERENCE_QUEUE_DEPTH` | 推理队列深度 | `512` | 队满**立即** `503 + Retry-After`；定值规矩见 [#3.4](#34-响应里的空值符号) |
+| `MODEL_CATALOG` | 模型清单 | `./models.yaml` | 登记模型权重、前缀和分批策略 |
+| `MAX_BATCH` | 单次向量输入上限 | `16` | 超出返回 422 |
+| `ORT_THREADS` | 会话线程数 | `2` | 按 CPU 预算调整 |
+| `INFERENCE_WORKERS` | 并发 | `2` | 内存紧张时调小 |
+| `INFERENCE_QUEUE_DEPTH` | 队列深度 | `128` | 队满返回 503 |
 
 #### 1.4.5 可选：docling 解析容器
 
@@ -777,11 +774,11 @@ WSL2 里的依赖端口要在 WSL 的防火墙里放行：`wsl -e -u root bash -
 「不许静默失效」）；其次是 `PARSER_BACKEND` / `SEARCH_BACKEND` 填了非法值（只接受 `docling|pymupdf` 与 `native|python`）。
 
 **Q13 想换精排模型或向量模型？**
-精排：改 `RERANK_MODEL`（写根 `.env`，改完重启应用）；非内置档的 `RERANK_MODEL_FILE` 与限批 `RERANK_MAX_BATCH` 是**容器侧键**（写 `infra/.env`），然后重建容器并重启应用；只改一边会出现「容器跑新模型、响应报旧模型名」。
+精排：在 `infra/models.yaml` 登记模型后重建服务容器，根 `.env` 修改 `RERANK_MODEL` 并重启应用。
 向量：换模型必须**新建索引**并切换别名（向量维度/空间不可原地替换），然后重算向量（`reindex`）。
 
 **Q14 机器内存吃紧 / 容器被 OOM-kill？**
-按影响顺序调：`RERANK_MAX_BATCH`（精排激活内存≈候选数 × 文本长度）、`ORT_THREADS`、`MAX_BATCH`、`INFERENCE_QUEUE_DEPTH`；docling 容器另设 `DOCLING_MEM_LIMIT` / `DOCLING_CPUS`（宁可它被杀，应用会降级 pymupdf）。
+优先调小模型的 `batch_size` 和 `INFERENCE_WORKERS`，再调整线程数和驻留策略。
 
 **Q15 客户端连 MCP 报 421 / "Invalid Host header"？**
 客户端的 `Host` 不在 `MCP_ALLOWED_HOSTS` 里。把**该客户端实际访问用的 IP/主机名**加进去 ——
@@ -810,7 +807,7 @@ WSL2 里的依赖端口要在 WSL 的防火墙里放行：`wsl -e -u root bash -
 `knn_vector` 的 dimension。报错说明三处至少有一处与另两处不符，改完重启即可：
 换过模型就同步 `EMBEDDING_DIMENSION`；索引是旧维度就指向新索引并整库重嵌。
 **换 embedding 模型 = 整库重嵌（同维度也一样）**，完整步骤见 `docs/architecture/04-embedding.md` [#9](docs/architecture/04-embedding.md#9-换-embedding-模型-runbook)。
-顺带：`GET http://127.0.0.1:8090/info` 的 `dimension` 是模型加载时实测的真实值（模型还没加载时为 `null`）。
+`GET /v1/models/{id}` 返回已加载模型的 `dimension`，冷模型返回 `dimension_configured`。
 
 **Q20 怎么确认库里没有「换模型换一半」的残留？**
 `GET /api/consistency`（或 `scripts/check_consistency.py`）看 `embedding_models.{chunks,documents}`：
@@ -850,6 +847,5 @@ upsert 成 `source=env` 的 admin 行；也可以直接用 `uv run python script
 复用，所以依赖在某时刻挂掉，`/health` 最多 5 分钟后才会改口（响应里带 `cached: true` 与原始 `checked_at`，一眼能看出
 这个结论有多旧）；要更实时就调小 TTL，或按依赖单独设（`HEALTH_CACHE_TTL_OVERRIDES`）。这样批量上传期间反复调
 `/health` 不会每次都重探整个依赖栈。
-注意 `EMBEDDING_HEALTH_MODE` 只影响**判定**：客户端仍打容器的 `POST /embed`，真把嵌入切到第三方需要适配层，
-是另一件事。第三个常见取值是 `disabled`（比如没配 `DOCLING_URL`、或 `RERANK_ENABLED=false`）——**不是故障**，
+`EMBEDDING_HEALTH_MODE` 只影响探针。未启用的可选服务返回 `disabled`，
 不影响 `degraded`。

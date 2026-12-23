@@ -1,8 +1,7 @@
 """Embedding service client (MVP-SPEC section 7).
 
 The worker talks to the standalone embedding server (``EMBEDDING_URL``) which
-exposes ``POST /embed`` with ``{"texts": [...]}`` and answers
-``{"embeddings": [[...]], "dimension": <actual width>}``. Every vector is
+exposes ``POST /v1/embeddings`` with a model and an input list. Every vector is
 validated against ``EMBEDDING_DIMENSION`` before it reaches PostgreSQL or
 OpenSearch.
 
@@ -15,16 +14,22 @@ misconfigured deployment fails at startup instead of at the first embed batch.
 from __future__ import annotations
 
 import time
+from array import array
+from collections import OrderedDict
 from collections.abc import Sequence
+from concurrent.futures import Future
+from hashlib import sha256
+from threading import Lock
 
 import httpx
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.services.inference_http import auth_headers, model_path
 
 logger = get_logger(__name__)
 
-EMBED_PATH = "/embed"
+EMBED_PATH = "/v1/embeddings"
 
 
 class EmbeddingError(RuntimeError):
@@ -38,18 +43,15 @@ def _endpoint() -> str:
 
 def _post_batch(texts: Sequence[str], timeout: float, input_type: str | None = None,
                 title: str | None = None) -> list[list[float]]:
-    payload = {"texts": list(texts)}
-    if settings.embedding_model:
-        payload["model"] = settings.embedding_model
+    payload: dict[str, object] = {"input": list(texts), "model": settings.embedding_model}
     # 角色提示（仿 Cohere/Voyage input_type）：服务端据此套用模型检索前缀。
     # 传 "query"/"document"；传 None 则不加前缀（保持旧行为）。
     if input_type:
         payload["input_type"] = input_type
-    # 文档标题：供服务端 doc_prefix 的 {title} 占位使用（EG2 建议带标题）。
-    if title:
+    if settings.embedding_send_title and input_type == "document" and title:
         payload["title"] = title
     with httpx.Client(timeout=timeout) as client:
-        response = client.post(_endpoint(), json=payload)
+        response = client.post(_endpoint(), json=payload, headers=auth_headers(settings.embedding_api_key))
     if response.status_code >= 400:
         raise EmbeddingError(
             f"embedding server returned HTTP {response.status_code}: {response.text[:300]}"
@@ -60,18 +62,14 @@ def _post_batch(texts: Sequence[str], timeout: float, input_type: str | None = N
         raise EmbeddingError("embedding server returned a non-JSON body") from exc
     if not isinstance(data, dict):
         raise EmbeddingError("embedding server returned a non-object body")
-    embeddings = data.get("embeddings")
-    if embeddings is None:
-        embeddings = data.get("data")
-        if isinstance(embeddings, list):
-            embeddings = [
-                item.get("embedding") if isinstance(item, dict) else item
-                for item in embeddings
-            ]
-    if not isinstance(embeddings, list):
-        raise EmbeddingError("embedding response is missing the 'embeddings' field")
+    embeddings = data.get("data")
+    if data.get("model") != settings.embedding_model or not isinstance(embeddings, list):
+        raise EmbeddingError("unexpected embedding model or missing data")
     vectors: list[list[float]] = []
-    for index, vector in enumerate(embeddings):
+    for index, item in enumerate(embeddings):
+        if not isinstance(item, dict) or item.get("index") != index:
+            raise EmbeddingError("unexpected embedding index")
+        vector = item.get("embedding")
         if not isinstance(vector, (list, tuple)) or not vector:
             raise EmbeddingError(f"embedding #{index} is not a non-empty vector")
         vectors.append([float(value) for value in vector])
@@ -142,7 +140,7 @@ def embed_texts(
                 validate_dimension(produced)
                 vectors.extend(produced)
                 break
-            except Exception as exc:  # noqa: BLE001 - retried or re-raised below
+            except Exception as exc:
                 last_error = exc
                 if attempt >= retries:
                     raise EmbeddingError(
@@ -167,13 +165,51 @@ def embed_texts(
     return vectors
 
 
+_cache_lock = Lock()
+_QueryKey = tuple[str, str, int, bytes]
+_vectors: OrderedDict[_QueryKey, array] = OrderedDict()
+_pending: dict[_QueryKey, Future[array]] = {}
+
+
 def embed_text(text: str, input_type: str = "query", title: str | None = None) -> list[float]:
     """Convenience wrapper for a single text (used by semantic search).
 
     ``input_type`` defaults to "query" because the only callers are search
     queries; corpus indexing goes through :func:`embed_texts` ("document").
     """
-    return embed_texts([text], input_type=input_type, title=title)[0]
+    capacity = settings.query_vector_cache_size
+    if not capacity or input_type != 'query' or title is not None:
+        return embed_texts([text], input_type=input_type, title=title)[0]
+
+    key = (_endpoint(), settings.embedding_model, settings.embedding_dimension,
+           sha256(text.encode()).digest())
+    with _cache_lock:
+        if key in _vectors:
+            _vectors.move_to_end(key)
+            return _vectors[key].tolist()
+        future = _pending.get(key)
+        leader = future is None
+        if future is None:
+            future = _pending[key] = Future()
+    if not leader:
+        return future.result().tolist()
+
+    # Never hold the cache lock across inference; unrelated queries can progress.
+    try:
+        vector = array('d', embed_texts([text], input_type=input_type, title=title)[0])
+        with _cache_lock:
+            _vectors[key] = vector
+            while len(_vectors) > capacity:
+                _vectors.popitem(last=False)
+    except BaseException as exc:
+        future.set_exception(exc)
+        raise
+    else:
+        future.set_result(vector)
+        return vector.tolist()
+    finally:
+        with _cache_lock:
+            del _pending[key]
 
 
 def embedding_metadata() -> dict[str, object]:
@@ -197,21 +233,20 @@ def embedding_metadata() -> dict[str, object]:
 # containers, and ``validate_dimension`` still guards every write).
 # --------------------------------------------------------------------------- #
 
-#: HTTP timeout of the one ``/info`` probe against the embedding container.
+#: HTTP timeout for the model metadata probe.
 STARTUP_PROBE_TIMEOUT = 5.0
 
 
 def container_dimension(timeout: float = STARTUP_PROBE_TIMEOUT) -> int | None:
-    """The embedding container's *measured* dimension, or ``None`` if unknown.
+    """The embedding model's output dimension, or ``None`` if unknown.
 
-    Reads ``GET /info``, whose ``dimension`` is what the loaded model actually
-    produces (it is null until the model is lazily loaded). Every failure --
+    Prefer the loaded model's width, otherwise use its catalog width. Every failure --
     connection refused, timeout, non-200, unexpected body -- is a warning and
     ``None``: "cannot verify", never a mismatch.
     """
-    url = f"{settings.embedding_url.rstrip('/')}/info"
+    url = settings.embedding_url.rstrip("/") + model_path(settings.embedding_model)
     try:
-        response = httpx.get(url, timeout=timeout)
+        response = httpx.get(url, timeout=timeout, headers=auth_headers(settings.embedding_api_key))
     except Exception as exc:  # noqa: BLE001 - unreachable is a warning, not a crash
         logger.warning(
             "embedding container not reachable for the dimension check (%s): %s",
@@ -227,9 +262,12 @@ def container_dimension(timeout: float = STARTUP_PROBE_TIMEOUT) -> int | None:
         )
         return None
     try:
-        dimension = response.json().get("dimension")
+        body = response.json()
+        if not isinstance(body, dict):
+            return None
+        dimension = body.get("dimension") or body.get("dimension_configured")
     except ValueError:
-        logger.warning("embedding container returned a non-JSON /info body")
+        logger.warning("embedding container returned non-JSON model metadata")
         return None
     if not isinstance(dimension, int):
         logger.warning(

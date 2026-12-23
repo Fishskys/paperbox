@@ -35,6 +35,10 @@ def client(monkeypatch) -> TestClient:
     def answer(request: httpx.Request) -> httpx.Response:
         if request.url.port == 1:
             raise httpx.ConnectError("connection refused", request=request)
+        if request.url.path.startswith("/v1/models/"):
+            model = request.url.path.removeprefix("/v1/models/")
+            kind = "embedding" if model == settings.embedding_model else "rerank"
+            return httpx.Response(200, json={"id": model, "type": kind, "dimension": settings.embedding_dimension})
         return httpx.Response(
             200,
             json={"status": "ok", "loaded": True, "rerank_loaded": True, "dimension": 1024},

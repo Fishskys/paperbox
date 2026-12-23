@@ -126,7 +126,7 @@ def test_rerank_texts_parses_and_sorts_by_score(monkeypatch) -> None:
 def test_rerank_texts_sends_top_n_and_truncated_documents(monkeypatch) -> None:
     captured: dict = {}
 
-    def capture(url, json=None, timeout=None):
+    def capture(url, json=None, timeout=None, headers=None):
         captured["url"] = url
         captured["json"] = json
         captured["timeout"] = timeout
@@ -136,7 +136,8 @@ def test_rerank_texts_sends_top_n_and_truncated_documents(monkeypatch) -> None:
 
     rerank_service.rerank_texts("query", ["x" * 5000], top_n=3)
 
-    assert captured["url"].endswith("/rerank")
+    assert captured["url"].endswith("/v1/rerank")
+    assert captured["json"]["model"] == settings.rerank_model
     assert captured["json"]["top_n"] == 3
     assert len(captured["json"]["documents"][0]) == rerank_service.MAX_DOCUMENT_CHARS
     assert captured["timeout"] == settings.rerank_timeout
@@ -161,7 +162,7 @@ def test_is_available_true_on_healthy_service(monkeypatch) -> None:
     monkeypatch.setattr(
         rerank_service.httpx,
         "get",
-        lambda *a, **kw: FakeResponse({"status": "ok", "rerank_model": "m"}),
+        lambda *a, **kw: FakeResponse({"type": "rerank", "id": settings.rerank_model}),
     )
 
     assert rerank_service.is_available() is True

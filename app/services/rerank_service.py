@@ -1,7 +1,7 @@
 ﻿"""Cross-encoder reranking via the embedding service (SPEC-P1 section D2).
 
-The embedding container exposes ``POST /rerank`` with a cross-encoder
-(``Xenova/ms-marco-MiniLM-L-6-v2`` by default). This client is deliberately
+The embedding container exposes ``POST /v1/rerank`` with a cross-encoder
+selected by ``RERANK_MODEL``. This client is deliberately
 forgiving: retrieval must degrade to the first-stage order, never fail, when the
 reranker is missing, slow or returns garbage. Every failure path therefore
 returns ``None`` (or ``False``) and logs a warning instead of raising.
@@ -21,11 +21,11 @@ import httpx
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.services.inference_http import auth_headers, model_path
 
 logger = get_logger(__name__)
 
-RERANK_PATH = "/rerank"
-HEALTH_PATH = "/health"
+RERANK_PATH = "/v1/rerank"
 
 #: Cross-encoder context is small; documents are truncated before sending.
 MAX_DOCUMENT_CHARS = 2000
@@ -77,7 +77,7 @@ def rerank_texts(
     if not documents:
         return []
 
-    payload: dict[str, object] = {"query": query, "documents": documents}
+    payload: dict[str, object] = {"model": settings.rerank_model, "query": query, "documents": documents}
     if top_n is not None:
         payload["top_n"] = int(top_n)
 
@@ -85,6 +85,7 @@ def rerank_texts(
         response = httpx.post(
             _endpoint(RERANK_PATH),
             json=payload,
+            headers=auth_headers(settings.rerank_api_key),
             timeout=settings.rerank_timeout,
         )
         response.raise_for_status()
@@ -102,13 +103,13 @@ def rerank_texts(
         )
         return None
 
-    scores = _parse_scores(body, len(documents))
+    scores = _parse_scores(body, len(documents), top_n)
     if scores is None:
         return None
     return scores
 
 
-def _parse_scores(body: object, expected: int) -> list[RerankScore] | None:
+def _parse_scores(body: object, expected: int, top_n: int | None = None) -> list[RerankScore] | None:
     """Validate the service payload; ``None`` means "treat as unavailable"."""
     if not isinstance(body, dict):
         logger.warning("rerank response was not an object")
@@ -117,7 +118,7 @@ def _parse_scores(body: object, expected: int) -> list[RerankScore] | None:
     if not isinstance(raw, list):
         logger.warning("rerank response is missing 'results'")
         return None
-    if len(raw) != expected:
+    if len(raw) != (min(expected, top_n) if top_n is not None else expected):
         logger.warning(
             "rerank returned %d scores for %d documents",
             len(raw),
@@ -148,11 +149,15 @@ def _parse_scores(body: object, expected: int) -> list[RerankScore] | None:
 
 
 def is_available() -> bool:
-    """Whether the rerank service answers ``/health`` (used by healthchecks)."""
+    """Check whether the configured reranker is registered without loading it."""
     if not settings.rerank_enabled:
         return False
     try:
-        response = httpx.get(_endpoint(HEALTH_PATH), timeout=HEALTH_TIMEOUT)
+        response = httpx.get(
+            _endpoint(model_path(settings.rerank_model)),
+            headers=auth_headers(settings.rerank_api_key),
+            timeout=HEALTH_TIMEOUT,
+        )
         response.raise_for_status()
         body = response.json()
     except (httpx.HTTPError, ValueError) as exc:
@@ -163,12 +168,12 @@ def is_available() -> bool:
         return False
     if not isinstance(body, dict):
         return False
-    return body.get("status") == "ok" or "rerank_model" in body
+    return body.get("type") == "rerank" and body.get("id") == settings.rerank_model
 
 
 def rerank_took_ms(started: float) -> int:
     """Milliseconds elapsed since ``started`` (``time.perf_counter``)."""
-    return int(round((time.perf_counter() - started) * 1000))
+    return round((time.perf_counter() - started) * 1000)
 
 
 __all__ = [

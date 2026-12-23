@@ -21,10 +21,10 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
-from typing import Any, Callable
+from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 from minio.error import S3Error
@@ -32,6 +32,7 @@ from sqlalchemy import text
 
 from app.core.config import EMBEDDING_HEALTH_OPENAI, settings
 from app.core.logging import get_logger
+from app.services.inference_http import model_path
 
 logger = get_logger(__name__)
 
@@ -145,7 +146,7 @@ class ProbeResult:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _result(
@@ -369,7 +370,7 @@ async def _probe_s3(spec: ProbeSpec) -> ProbeResult:
 
 
 #: Verdict cache for specs that set ``cache_ttl_s``: name -> (verdict, monotonic).
-_CACHE: dict[str, "ProbeResult"] = {}
+_CACHE: dict[str, ProbeResult] = {}
 _CACHE_STAMPS: dict[str, float] = {}
 #: Clock behind the cache; tests drive it, production uses the monotonic one.
 _CLOCK: Callable[[], float] = time.monotonic
@@ -504,14 +505,16 @@ def _container_embedding_spec() -> ProbeSpec:
         name="embedding",
         kind=KIND_HTTP,
         target=lambda: settings.embedding_url,
-        path="/health",
-        ok_when=lambda body: body.get("status") == "ok",
-        # The container answers /health before the model finishes loading.
-        unknown_when=lambda body: body.get("loaded") is False,
+        path=model_path(settings.embedding_model),
+        auth=AUTH_BEARER if settings.embedding_api_key else AUTH_NONE,
+        token=lambda: settings.embedding_api_key,
+        ok_when=lambda body: body.get("type") == "embedding"
+        and body.get("id") == settings.embedding_model
+        and (body.get("dimension") or body.get("dimension_configured")) == settings.embedding_dimension,
         timeout_s=_timeout_for("embedding"),
         retries=settings.health_probe_retries,
         cache_ttl_s=_cache_ttl_for("embedding"),
-        detail="container GET /health",
+        detail="local-onnx embedding model and dimension",
     )
 
 
@@ -576,15 +579,15 @@ def rerank_spec() -> ProbeSpec:
         name="rerank",
         kind=KIND_HTTP,
         target=lambda: settings.rerank_url if settings.rerank_enabled else "",
-        path="/health",
-        ok_when=lambda body: body.get("status") == "ok" or "rerank_model" in body,
-        # Same container contract: it answers /health before loading the model.
-        unknown_when=lambda body: body.get("rerank_loaded") is False,
+        path=model_path(settings.rerank_model),
+        auth=AUTH_BEARER if settings.rerank_api_key else AUTH_NONE,
+        token=lambda: settings.rerank_api_key,
+        ok_when=lambda body: body.get("type") == "rerank" and body.get("id") == settings.rerank_model,
         timeout_s=_timeout_for("rerank"),
         retries=settings.health_probe_retries,
         cache_ttl_s=_cache_ttl_for("rerank"),
         required=False,
-        detail="GET /health (rerank_model present)",
+        detail="local-onnx rerank model",
     )
 
 
@@ -703,9 +706,9 @@ __all__ = [
     "KIND_POSTGRES",
     "KIND_S3",
     "OK",
+    "UNKNOWN",
     "ProbeResult",
     "ProbeSpec",
-    "UNKNOWN",
     "clear_probe_cache",
     "dependency_payload",
     "docling_spec",

@@ -219,7 +219,7 @@ COMPLETED(100) 直接赋值 + commit `tasks.py` → 轮询终止
 | `INGEST_LOCAL_ROOTS` | `""` | `/ingest/dir` 白名单；空 = 端点 404 | `config.py` |
 | `INGEST_ARCHIVE_*` | `500 MB` / `2000` / `5000 MB` / `100` / `""` / `24h` | zip 大小、条目数、解压总量、压缩比、解包目录、TTL | `config.py` 的 `Settings` |
 | `INGEST_GC_INTERVAL_S` | 300 | housekeeping 周期；启动另跑一次 | `config.py` → `housekeeping.py`，`main.py` |
-| `EMBEDDING_MODEL` / `EMBEDDING_DIMENSION` | `BAAI/bge-m3` / 1024 | 写入 chunk 行、论文行与索引文档 | `config.py` → `tasks.py`、`959-960`、`1025-1026` |
+| `EMBEDDING_MODEL` / `EMBEDDING_DIMENSION` | `intfloat/multilingual-e5-large` / 1024 | 写入 chunk 行、论文行与索引文档 | `config.py` → `tasks.py`、`959-960`、`1025-1026` |
 
 优先级阈值（`1 文件=交互、≥2=批`）**没有配置项**，是入口函数里的硬编码判断：`api/ingestion.py`（files）、`475-479`（dir）、`657-661`（compressed）、`539`（单文件固定交互）。重试与 reindex 共用同一个 `INGEST_CONCURRENCY` 上限，重试走 `KIND_RETRY`（`api/jobs.py`），reindex 走 `KIND_REINDEX`，优先级取默认值 `PRIORITY_INTERACTIVE`（`queue.py`）。
 

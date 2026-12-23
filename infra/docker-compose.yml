@@ -92,8 +92,8 @@ services:
       retries: 12
 
   embedding:
-    build: ./embedding
-    image: paperbox/embedding-server:0.1
+    image: ${LOCAL_ONNX_IMAGE:-local-onnx/server}
+    command: ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8090", "--workers", "1"]
     container_name: paperbox-embedding
     restart: unless-stopped
     logging:
@@ -102,25 +102,26 @@ services:
         max-size: "50m"
         max-file: "5"
     environment:
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-large}
-      RERANK_MODEL: ${RERANK_MODEL:-Xenova/ms-marco-MiniLM-L-6-v2}
-      RERANK_MODEL_FILE: ${RERANK_MODEL_FILE:-onnx/model.onnx}
-      HF_ENDPOINT: "https://hf-mirror.com"
+      MODELS_CONFIG: /srv/models.yaml
+      API_KEY: ${LOCAL_ONNX_API_KEY:-}
+      HF_ENDPOINT: ${HF_ENDPOINT:-https://huggingface.co}
       HF_HUB_DISABLE_XET: "1"
-      FASTEMBED_CACHE_PATH: /models
-      RERANK_MAX_BATCH: ${RERANK_MAX_BATCH:-16}
-      ORT_THREADS: ${ORT_THREADS:-4}
+      MODEL_CACHE_DIR: /models
+      ORT_THREADS: ${ORT_THREADS:-2}
       MAX_BATCH: ${MAX_BATCH:-16}
-      INFERENCE_WORKERS: ${INFERENCE_WORKERS:-1}
-      INFERENCE_QUEUE_DEPTH: ${INFERENCE_QUEUE_DEPTH:-512}
-      PORT: 8090
+      INFERENCE_WORKERS: ${INFERENCE_WORKERS:-2}
+      INFERENCE_QUEUE_DEPTH: ${INFERENCE_QUEUE_DEPTH:-128}
+      INFERENCE_TIMEOUT_SECONDS: ${INFERENCE_TIMEOUT_SECONDS:-300}
+      MAX_RESIDENT_MODELS: ${MAX_RESIDENT_MODELS:-3}
+      IDLE_TTL_SECONDS: ${IDLE_TTL_SECONDS:-86400}
       TZ: ${TZ:-Asia/Shanghai}
     ports:
-      - "${PAPERBOX_BIND_IP:-0.0.0.0}:8090:8090"
+      - "${LOCAL_ONNX_BIND_IP:-127.0.0.1}:8090:8090"
     volumes:
       - ${EMBEDDING_MODELS_DIR:-./data/embedding-models}:/models
+      - ${MODEL_CATALOG:-./models.yaml}:/srv/models.yaml:ro
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0) if urllib.request.urlopen('http://localhost:8090/health', timeout=5).status==200 else sys.exit(1)\""]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8090/health', timeout=5)"]
       interval: 15s
       timeout: 10s
       retries: 30

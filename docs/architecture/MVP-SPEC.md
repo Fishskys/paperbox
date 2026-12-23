@@ -12,7 +12,7 @@
 - 配置统一走 `app/core/config.py`（pydantic-settings），从根目录 `.env` 读取；禁止硬编码地址/密钥。
 - 依赖服务地址（Windows 宿主经 `127.0.0.1` 直连 WSL 端口，需在 WSL 的 ufw 白名单内；不要写 `localhost`，IPv6 回环不转发会每次多等 8 秒）：
   - PG `POSTGRES_DSN`（127.0.0.1:5432）· OpenSearch `OPENSEARCH_URL`（http://127.0.0.1:9200，无安全认证，单节点）
-  - MinIO `MINIO_ENDPOINT`（127.0.0.1:9000，bucket=`paperbox`）· Embedding `EMBEDDING_URL`（http://127.0.0.1:8090，POST /embed）
+  - MinIO `MINIO_ENDPOINT`（127.0.0.1:9000，bucket=`paperbox`）· Embedding `EMBEDDING_URL`（http://127.0.0.1:8090，POST /v1/embeddings）
 - 异步作业走 `ingestion_jobs` 表 + 进程内队列（`app/workers/queue.py`，见 [#2](#2-api-一览实测-openapijson)），**不用** Redis/Celery。
 
 ## 1. 基础模块与契约
@@ -127,7 +127,7 @@ POST   /api/search                  检索（keyword / semantic / hybrid）
 - `tests/test_parsing.py`：不跨 section、页码范围正确、token 目标 ±30%、overlap 生效、无 section/空文本兜底
 
 ## 7. Embedding + OpenSearch
-- `app/services/embedding_service.py`：`embed_texts(texts, batch_size=32, retries=2) -> list[list[float]]`，POST `{EMBEDDING_URL}/embed`，校验维度 1024，失败重试+退避；记录 `embedding_model/embedding_dimension`
+- `app/services/embedding_service.py`：`embed_texts(texts, batch_size=16, retries=2) -> list[list[float]]`，POST `{EMBEDDING_URL}/v1/embeddings`，校验维度 1024，失败重试+退避；记录 `embedding_model/embedding_dimension`
 - `app/search/mappings.py`：索引 `paper_chunks_v3`（当前生产索引；`dynamic: "strict"`；`settings.index.knn=true`）；字段：`chunk_id/keyword, paper_id/keyword, title/text(cjk 分词器), authors/keyword, year/integer, venue/keyword, doi/keyword, arxiv_id/keyword, tags/keyword, section/keyword, section_title/text(cjk), page_start/integer, page_end/integer, chunk_index/integer, text/text(cjk), embedding/knn_vector(dim=1024, method=hnsw, space=l2, engine=lucene)`（文本字段用内置 `cjk` 分词器（analyzer + search_analyzer），中文 bigram、拉丁按词；换分词器必须新建索引，`scripts/create_index.py --index paper_chunks_v4 --migrate-from paper_chunks_v3` 服务端 `_reindex` 整批拷贝后原子切别名，不重新 embedding）
 - `app/search/opensearch.py`：无认证客户端；`ensure_index()`（不存在则创建并把别名 `paper_chunks_current` 指向它）、`bulk_index_chunks(rows)`（每批 100~500，`refresh=true`）、`delete_by_paper_id(paper_id)`
 - `scripts/create_index.py`（幂等建索引+别名）、`scripts/reindex.py`（全量：未删除论文 → 重解析 → chunk → embedding → bulk）；降级留痕（`paper_degradations`）由流水线各阶段经同一个 sink 写入，重跑用 `scripts/reindex.py --degraded`

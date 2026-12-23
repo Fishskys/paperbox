@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Prove the embedding container serializes inference instead of thrashing (T7.3).
 
     uv run python scripts/probe_embedding_queue.py [--url http://127.0.0.1:8090]
@@ -38,7 +37,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import httpx  # noqa: E402
+import httpx
+
+from app.core.config import settings
+from app.services.inference_http import auth_headers
 
 #: Enough text that one batch takes real CPU time (e5 truncates at 512 tokens,
 #: so more text would not make the measurement more honest).
@@ -55,11 +57,11 @@ def info(client: httpx.Client, url: str) -> dict:
 def one_batch(client: httpx.Client, url: str, batch: int) -> float:
     started = time.perf_counter()
     response = client.post(
-        f"{url}/embed", json={"texts": [FILLER] * batch}, timeout=600
+        f"{url}/v1/embeddings", json={"model": settings.embedding_model, "input": [FILLER] * batch}, timeout=600
     )
     response.raise_for_status()
     body = response.json()
-    assert body["count"] == batch, body.get("count")
+    assert len(body["data"]) == batch
     return time.perf_counter() - started
 
 
@@ -69,15 +71,15 @@ def sample_peak_running(client: httpx.Client, url: str, stop: list[bool]) -> int
     while not stop[0]:
         try:
             peak = max(peak, int(info(client, url)["inference"]["running"]))
-        except Exception:  # noqa: BLE001 - sampling must never fail the probe
-            pass
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            print(f"queue sample unavailable: {exc}", file=sys.stderr)
         time.sleep(0.05)
     return peak
 
 
 def rejection_check(url: str, clients: int, batch: int) -> int:
     """A full queue must answer 503 + Retry-After, never an endless wait."""
-    with httpx.Client() as client:
+    with httpx.Client(headers=auth_headers(settings.embedding_api_key)) as client:
         before = info(client, url)
         queue = before["inference"]
         print(f"url          : {url}")
@@ -87,7 +89,7 @@ def rejection_check(url: str, clients: int, batch: int) -> int:
 
         def fire(index: int) -> tuple[int, str | None]:
             response = client.post(
-                f"{url}/embed", json={"texts": [f"probe {index}"] * batch}, timeout=600
+                f"{url}/v1/embeddings", json={"model": settings.embedding_model, "input": [f"probe {index}"] * batch}, timeout=600
             )
             return response.status_code, response.headers.get("Retry-After")
 
@@ -127,11 +129,11 @@ def main() -> int:
     if args.mode == "rejection":
         return rejection_check(args.url, args.clients, args.batch)
 
-    with httpx.Client() as client:
+    with httpx.Client(headers=auth_headers(settings.embedding_api_key)) as client:
         before = info(client, args.url)
         queue = before["inference"]
         print(f"url          : {args.url}")
-        print(f"model        : {before['model']} (max_batch={before['max_batch']})")
+        print(f"model        : {settings.embedding_model} (max_batch={before['max_batch']})")
         print(
             "queue        : workers={workers} depth={queue_depth} "
             "completed={completed} rejected={rejected}".format(**queue)

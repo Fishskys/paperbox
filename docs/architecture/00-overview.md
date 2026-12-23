@@ -61,8 +61,8 @@ HTTP 层 (app/api)
    │     ├── 元数据 (metadata_*) ← provenance ← identifiers ← tags ← venue
    │     ├── 存储 (object_storage: MinIO)
  │ └── 外部服务 (embedding_service: 容器 :8090)
-   │             ├── /embed （向量）
-   │             └── /rerank （精排）
+   │             ├── /v1/embeddings （向量）
+   │             └── /v1/rerank （精排）
    │
    └── 数据层 (app/db: PostgreSQL / OpenSearch / MinIO)
 ```
@@ -88,7 +88,7 @@ POST /api/papers/ingest/files（多文件 multipart，流式写 staging 边算 s
         → 回溯元数据（pdf_embedded → 启发式 → merge）
         → PARSING（parsing/pdf.py 抽文本 + structure 识别章节）
         → CHUNKING（chunking.py 切块）
- → EMBEDDING（embedding_service → 容器 :8090 /embed）
+ → EMBEDDING（embedding_service → 容器 :8090 /v1/embeddings）
         → INDEXING（`_index_rows` 组装文档：文本 + 向量 + `snapshot.paper_metadata_snapshot`；写别名 paper_chunks_current）
         → COMPLETED（fingerprint 可能升级，DOI > arXiv > title > sha256）
   → housekeeping（周期清理 staging / 解包临时目录）
