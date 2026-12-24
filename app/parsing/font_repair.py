@@ -1,18 +1,24 @@
-"""Recover missing ASCII mappings for a narrow family of subset Type1 fonts."""
+"""Recover missing ASCII mappings for width-verified subset fonts."""
 
 import re
 
 
-def _mapping(doc, xref, name):
+def _reference(name):
     import pymupdf
 
-    family = name.split('+')[-1]
+    family = name.split('+')[-1].replace(' ', '')
     if not re.fullmatch(r'(TimesNewRoman|Arial)(PS)?[-,]?(Bold)?(Italic)?(MT)?', family):
-        return {}
+        return None
     key = 'ti' if family.startswith('Times') else 'he'
     style = ('b' if 'Bold' in family else '') + ('i' if 'Italic' in family else '')
     suffix = {'b': 'bo', 'i': 'it', 'bi': 'bi', '': 'ro' if key == 'ti' else 'lv'}
-    reference = pymupdf.Font(key + suffix[style])
+    return pymupdf.Font(key + suffix[style])
+
+
+def _mapping(doc, xref, name):
+    reference = _reference(name)
+    if reference is None:
+        return {}
     diff = doc.xref_get_key(xref, 'Encoding/Differences')[1]
     widths = doc.xref_get_key(xref, 'Widths')[1]
     first = doc.xref_get_key(xref, 'FirstChar')[1]
@@ -41,7 +47,38 @@ def _mapping(doc, xref, name):
     return candidates
 
 
-def _cmap(existing, mapping):
+def _identity_cmap(doc, xref, name):
+    reference = _reference(name)
+    if reference is None:
+        return None
+    child = re.fullmatch(r'\[\s*(\d{1,9}) 0 R\s*\]', doc.xref_get_key(xref, 'DescendantFonts')[1])
+    if not child:
+        return None
+    ref = int(child[1])
+    if doc.xref_get_key(ref, 'CIDToGIDMap')[1] != '/Identity':
+        return None
+    widths = doc.xref_get_key(ref, 'W')[1]
+    if not widths.startswith('['):
+        return None
+    # CID widths are either start [w ...] or start end w. Bound expansion to ASCII.
+    values = {}
+    for match in re.finditer(r'(\d{1,5})\s*(?:\[([\d\s]+)\]|\s+(\d{1,5})\s+(\d{1,5}))', widths):
+        start = int(match[1])
+        if match[2]:
+            for cid, width in enumerate(match[2].split(), start):
+                if 3 <= cid <= 97 and len(width) <= 5:
+                    values[cid] = int(width)
+        else:
+            for cid in range(max(3, start), min(97, int(match[3])) + 1):
+                values[cid] = int(match[4])
+    mapping = {cid: cid + 29 for cid, width in values.items()
+               if abs(width - reference.glyph_advance(cid + 29) * 1000) <= 3}
+    if len(mapping) < 16 or len(mapping) < len(values) * .9 or 3 not in mapping:
+        return None
+    return _cmap(None, mapping, wide=True)
+
+
+def _cmap(existing, mapping, *, wide=False):
     if existing:
         # Extend only simple one-byte maps; leave unknown CMap syntax untouched.
         if (existing.count(b'endcmap') != 1 or b'usecmap' in existing
@@ -60,7 +97,10 @@ def _cmap(existing, mapping):
                     b'endcmap CMapName currentdict /CMap defineresource pop end end')
     if not mapping:
         return None
-    rows = [f'<{code:02x}> <{char:04x}>' for code, char in mapping.items()]
+    if wide:
+        existing = existing.replace(b'<00> <ff>', b'<0000> <ffff>')
+    digits = 4 if wide else 2
+    rows = [f'<{code:0{digits}x}> <{char:04x}>' for code, char in mapping.items()]
     block = f'{len(rows)} beginbfchar\n' + '\n'.join(rows) + '\nendbfchar\n'
     return existing.replace(b'endcmap', block.encode() + b'endcmap')
 
@@ -69,18 +109,21 @@ def repair(document):
     changed = False
     seen = set()
     for page in document:
-        for xref, _, kind, name, *_ in page.get_fonts():
-            if not xref or xref in seen or kind != 'Type1' or '+' not in name:
+        for xref, _, kind, name, _, encoding, *_ in page.get_fonts():
+            if not xref or xref in seen or kind not in ('Type1', 'Type0') or '+' not in name:
                 continue
             seen.add(xref)
-            mapping = _mapping(document, xref, name)
-            if not mapping:
-                continue
             typ, value = document.xref_get_key(xref, 'ToUnicode')
-            if typ not in ('null', 'xref'):
+            if kind == 'Type0' and encoding == 'Identity-H' and typ == 'null':
+                cmap = _identity_cmap(document, xref, name)
+            elif kind == 'Type1' and typ in ('null', 'xref'):
+                mapping = _mapping(document, xref, name)
+                if not mapping:
+                    continue
+                existing = document.xref_stream(int(value.split()[0])) if typ == 'xref' else None
+                cmap = _cmap(existing, mapping)
+            else:
                 continue
-            existing = document.xref_stream(int(value.split()[0])) if typ == 'xref' else None
-            cmap = _cmap(existing, mapping)
             if cmap:
                 ref = document.get_new_xref()
                 document.update_object(ref, '<<>>')

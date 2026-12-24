@@ -54,7 +54,9 @@ def invoke(operation: str, data: bytes) -> dict | list | bytes:
 
 
 def repair_fonts(data: bytes) -> bytes:
-    if b'%PDF-' not in data[:1024] or not (b'/ObjStm' in data or b'/Differences' in data):
+    if b'%PDF-' not in data[:1024] or not any(
+        marker in data for marker in (b'/ObjStm', b'/Differences', b'/Identity-H')
+    ):
         return data
     return invoke('repair', data) or data
 

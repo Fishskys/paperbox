@@ -26,6 +26,21 @@ def test_only_trusted_glyphs_are_mapped():
     assert b'<02> <0041>' in _cmap(None, mapping)
 
 
+def test_identity_cid_requires_matching_widths_and_no_unicode_map():
+    from app.parsing.font_repair import _identity_cmap
+
+    font = Font('')
+    font.values.update({'DescendantFonts': '[2 0 R]', 'CIDToGIDMap': '/Identity',
+                        'W': '[3[250]19 28 500 36[722 667 667 722 611 556 722 722 333 389]]'})
+    cmap = _identity_cmap(font, 1, 'ABCDEF+TimesNewRomanPSMT')
+    assert b'<0024> <0041>' in cmap and b'<0013> <0030>' in cmap
+    font.values['W'] = '[1 30 500]'
+    assert not _identity_cmap(font, 1, 'ABCDEF+TimesNewRomanPSMT')
+    font.values['W'] = '[3[250]19 28 500 36[722 667 667 722 611 556 722 722 333 389]]'
+    font.values['CIDToGIDMap'] = '4 0 R'
+    assert not _identity_cmap(font, 1, 'ABCDEF+TimesNewRomanPSMT')
+
+
 def test_preserve_existing_mapping_and_skip_unknown_cmaps():
     existing = (b'1 begincodespacerange <02> <03> endcodespacerange\n'
                 b'1 beginbfchar <02> <03b1> endbfchar\nendcmap')

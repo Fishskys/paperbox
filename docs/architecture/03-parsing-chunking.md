@@ -8,7 +8,7 @@
 
 ### 字体映射与质量检查
 
-`app/parsing/font_repair.py` 在 MuPDF 隔离进程中检查 Times New Roman 和 Arial 的 Type1 子集。只有至少 16 个不同的 ASCII 字形、且至少 90% 的候选字宽与对应标准字体吻合时，才在内存副本中补充缺失的 `ToUnicode` 映射。已有映射范围、数学字体和非 ASCII 字形不推测。原件、指纹与缓存源摘要仍取原始字节。
+`app/parsing/font_repair.py` 在 MuPDF 隔离进程中检查 Times New Roman 和 Arial 的 Type1 及 Type0 子集。只有至少 16 个不同的 ASCII 字形、且至少 90% 的候选字宽与对应标准字体吻合时，才在内存副本中补充缺失的 `ToUnicode` 映射。Type0 还要求无已有映射、编码为 `Identity-H`、`CIDToGIDMap` 为 `Identity` 且空格字宽匹配。已有映射范围、数学字体和非 ASCII 字形不推测。原件、指纹与缓存源摘要仍取原始字节。
 
 `app/parsing/text_quality.py` 检查新解析与缓存 Markdown 的页面和长行，并在切块后复查片段。密集替换字符、控制字符或典型错码触发拦截；零星特殊符号允许保留。异常缓存按未命中处理；重新解析仍不合格则以 `PARSE_FAILED` 报告问题页，停止导入，不自动启用 OCR。该检查不主动改写存量索引，已有论文需重新解析、向量化并更新索引。
 
