@@ -778,7 +778,7 @@ WSL2 里的依赖端口要在 WSL 的防火墙里放行：`wsl -e -u root bash -
 向量：换模型必须**新建索引**并切换别名（向量维度/空间不可原地替换），然后重算向量（`reindex`）。
 
 **Q14 机器内存吃紧 / 容器被 OOM-kill？**
-优先调小模型的 `batch_size` 和 `INFERENCE_WORKERS`，再调整线程数和驻留策略。
+优先降低推理服务的并发数 `INFERENCE_WORKERS`，再调整线程数和驻留策略。前向组批由 local-onnx 管理，Paperbox 的 `EMBEDDING_BATCH_SIZE` 仅控制 HTTP 请求条数。
 
 **Q15 客户端连 MCP 报 421 / "Invalid Host header"？**
 客户端的 `Host` 不在 `MCP_ALLOWED_HOSTS` 里。把**该客户端实际访问用的 IP/主机名**加进去 ——

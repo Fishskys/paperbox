@@ -6,11 +6,7 @@ models:
     model_file: model.onnx
     pooling: mean
     dimension: 1024
-    batch_size: 8
-    max_batch_tokens: 512
   - id: hindsight-ai/hs-rerank-1
     type: rerank
     backend: onnx
     model_file: onnx/model.onnx
-    batch_size: 8
-    max_batch_tokens: 512
