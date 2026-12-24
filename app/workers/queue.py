@@ -3,7 +3,7 @@
 Every ingestion request used to hand its job straight to FastAPI
 ``BackgroundTasks``, so ten quick uploads started ten concurrent pipelines:
 each one streamed a PDF into MinIO and then hit the embedding server
-(``MAX_BATCH=16`` per request, 4 ORT threads) and OpenSearch at the same time.
+(``EMBEDDING_TEXTS_PER_REQUEST`` texts per request) and OpenSearch at the same time.
 Nothing was serialised, and the caller had no way to see how much work was
 pending.
 

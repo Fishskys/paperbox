@@ -7,7 +7,7 @@ Paperbox 负责切块、选择模型和提供上下文；独立的 local-onnx �
 1. 在独立的 local-onnx 源码目录执行 `docker build -t local-onnx/server .`，也可以在 `infra/.env` 指定 `LOCAL_ONNX_IMAGE`。检查 `/info` 中向量模型的 `normalization` 为 `l2`。
 2. [服务配置](../../infra/.env.example) 通过 `MODEL_CATALOG` 挂载[模型清单](../../infra/models.yaml)，权重目录 `EMBEDDING_MODELS_DIR` 默认持久化在 `infra/data/embedding-models`。首次加载需要可用的权重缓存或下载源。执行 `docker compose -f infra/docker-compose.yml up -d --force-recreate embedding`。
 3. [应用配置](../../.env.example) 的 `EMBEDDING_URL` 和 `RERANK_URL` 使用根地址，不带 `/v1`。本机默认 `http://127.0.0.1:8090`，同一容器网络可用 `http://embedding:8090`。服务默认仅向宿主机回环地址发布。启用 `LOCAL_ONNX_API_KEY` 时分别设置 `EMBEDDING_API_KEY` 与 `RERANK_API_KEY`。
-4. 在根 `.env` 设置 `EMBEDDING_MODEL`、`EMBEDDING_DIMENSION` 和 `RERANK_MODEL`，覆盖[默认配置](../../app/core/inference.toml)。重启 API。`EMBEDDING_BATCH_SIZE` 仅控制单次 HTTP 请求发送的文本条数，不得超过服务 `MAX_BATCH`（本部署均为 16）。
+4. 在根 `.env` 设置 `EMBEDDING_MODEL`、`EMBEDDING_DIMENSION` 和 `RERANK_MODEL`，覆盖[默认配置](../../app/core/inference.toml)。重启 API。`EMBEDDING_TEXTS_PER_REQUEST` 控制客户端单次 HTTP 请求发送的文本条数（默认 16），不得超过推理服务的 `MAX_INPUTS_PER_REQUEST`（本部署默认 128）。服务端按模型配置动态拆分推理批次。
 
 ## CPU 与内存
 

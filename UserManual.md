@@ -110,7 +110,7 @@ uv run python scripts/healthcheck.py
 | `EMBEDDING_URL` | 推理根地址 | `http://127.0.0.1:8090` | 不带 `/v1` |
 | `EMBEDDING_MODEL` | 请求模型 | `intfloat/multilingual-e5-large` | 对应清单 ID |
 | `EMBEDDING_DIMENSION` | 向量维度 | `1024` | 必须与索引 `knn_vector.dimension` **和容器模型的实测输出维度**一致；启动时三方对账，不符拒绝启动（见 [#3.5](#35-使用中会遇到的问题) Q19） |
-| `EMBEDDING_BATCH_SIZE` | 每次请求条数 | `16` | 不超过 `MAX_BATCH` |
+| `EMBEDDING_TEXTS_PER_REQUEST` | 每次请求条数 | `16` | 不超过 `MAX_INPUTS_PER_REQUEST` |
 | `EMBEDDING_SEND_TITLE` | 传递文档标题 | `true` | 由模型前缀决定是否使用 |
 | `EMBEDDING_HEALTH_MODE` | 探针模式 | `container` | 检查模型 ID、类型与维度 |
 | `EMBEDDING_API_KEY` / `RERANK_API_KEY` | 两个客户端的 Bearer 凭证 | 空 | 启用鉴权时设置 |
@@ -329,7 +329,7 @@ Postgres 额外设 `PGTZ`，容器内的 `psql` 才不会退回 UTC。**MinIO �
 | 变量名 | 作用 | 默认值 | 可选值 / 说明 |
 |---|---|---|---|
 | `MODEL_CATALOG` | 模型清单 | `./models.yaml` | 登记模型权重、前缀和分批策略 |
-| `MAX_BATCH` | 单次向量输入上限 | `16` | 超出返回 422 |
+| `MAX_INPUTS_PER_REQUEST` | 单次嵌入请求的输入条数上限 | `128` | 超出返回 422，不限制精排候选数 |
 | `ORT_THREADS` | 会话线程数 | `2` | 按 CPU 预算调整 |
 | `INFERENCE_WORKERS` | 并发 | `2` | 内存紧张时调小 |
 | `INFERENCE_QUEUE_DEPTH` | 队列深度 | `128` | 队满返回 503 |
@@ -778,7 +778,7 @@ WSL2 里的依赖端口要在 WSL 的防火墙里放行：`wsl -e -u root bash -
 向量：换模型必须**新建索引**并切换别名（向量维度/空间不可原地替换），然后重算向量（`reindex`）。
 
 **Q14 机器内存吃紧 / 容器被 OOM-kill？**
-优先降低推理服务的并发数 `INFERENCE_WORKERS`，再调整线程数和驻留策略。前向组批由 local-onnx 管理，Paperbox 的 `EMBEDDING_BATCH_SIZE` 仅控制 HTTP 请求条数。
+优先降低推理服务的并发数 `INFERENCE_WORKERS`，再调整线程数和驻留策略。前向组批由 local-onnx 管理，Paperbox 的 `EMBEDDING_TEXTS_PER_REQUEST` 仅控制 HTTP 请求条数。
 
 **Q15 客户端连 MCP 报 421 / "Invalid Host header"？**
 客户端的 `Host` 不在 `MCP_ALLOWED_HOSTS` 里。把**该客户端实际访问用的 IP/主机名**加进去 ——

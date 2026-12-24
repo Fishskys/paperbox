@@ -96,8 +96,7 @@ def embed_texts(
     Args:
         texts: raw strings; empty strings are sent as-is because the number of
             returned vectors must line up one-to-one with the input.
-        batch_size: number of texts per HTTP request (default 32 from spec,
-            overridable through ``EMBEDDING_BATCH_SIZE``).
+        batch_size: override ``EMBEDDING_TEXTS_PER_REQUEST`` for this call.
         retries: extra attempts per batch after the first failure (default 2).
         input_type: retrieval role passed to the embedding server so it can
             apply the model's asymmetric prefix ("query" for search queries,
@@ -115,7 +114,7 @@ def embed_texts(
         return []
 
     if batch_size is None:
-        batch_size = settings.embedding_batch_size or 32
+        batch_size = settings.embedding_texts_per_request
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
     if retries is None:

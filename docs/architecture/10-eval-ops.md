@@ -229,8 +229,8 @@ create_index.py: ensure_index → _reindex(wait_for_completion=false) → wait_f
 | `POSTGRES_DSN` | `postgresql+psycopg://…@127.0.0.1:5432/paperbox` | 权威 DSN，覆盖 `POSTGRES_*` 分项 | `.env.example` |
 | `OPENSEARCH_URL` / `OPENSEARCH_INDEX` / `OPENSEARCH_ALIAS` | `http://127.0.0.1:9200` / `paper_chunks_v3` / `paper_chunks_current` | 索引与别名（读写走别名） | `.env.example` |
 | `MINIO_ENDPOINT` / `MINIO_BUCKET` | `127.0.0.1:9000` / `paperbox` | 原件存储 | `.env.example` |
-| `EMBEDDING_URL` / `EMBEDDING_BATCH_SIZE` | `http://127.0.0.1:8090` / `16` | 向量服务；批量必须与容器 `MAX_BATCH` 一致 | `.env.example` |
-| `RERANK_ENABLED` / `RERANK_MODEL` / `RERANK_MODEL_FILE` / `RERANK_MAX_BATCH` / `RERANK_TIMEOUT` / `RERANK_CANDIDATES` | `true` / `temsa/mmarco-mMiniLMv2--H384-v1-onnx-cpu-qint8` / `model.onnx` / `4` / `10`（本机 `.env`=60）/ `5` | 精排开关、模型与 ONNX 文件、限批、超时、候选倍数（换档不用改代码，见 06 篇 [#6](#6-配置项键--默认值--作用--出处文件行)） | `.env.example` |
+| `EMBEDDING_URL` / `EMBEDDING_TEXTS_PER_REQUEST` | `http://127.0.0.1:8090` / `16` | 客户端每次发送的文本数不得超过 `MAX_INPUTS_PER_REQUEST` | `.env.example` |
+| `RERANK_MODEL` / `RERANK_TIMEOUT` / `RERANK_CANDIDATES` | `hindsight-ai/hs-rerank-1` / `60` / `5` | 精排模型、超时秒数、候选倍数 | `.env.example` |
 | `RRF_KEYWORD_WEIGHT` / `RRF_SEMANTIC_WEIGHT` | `1.0` / `1.0` | RRF 融合权重（sweep 结论：保留等权） | `.env.example`、[project.md](../progress/project.md) |
 | `QUERY_REWRITE_*` | `false` / 空 / `512` / `300` / `10` | 服务端查询改写（含 CJK 才改写） | `.env.example` |
 | `SEARCH_LOG_ENABLED` / `SEARCH_LOG_RESULTS_LIMIT` | `true` / `20` | 检索日志（评测调用同样落库） | `.env.example`、[project.md](../progress/project.md) |
@@ -246,7 +246,7 @@ create_index.py: ensure_index → _reindex(wait_for_completion=false) → wait_f
 | `EMBEDDING_MODELS_DIR` | `./data/embedding-models` | 模型缓存卷（`FASTEMBED_CACHE_PATH=/models`） | `infra/docker-compose.yml`, 90` |
 | `PAPERBOX_BIND_IP` | `0.0.0.0` | 依赖端口绑定地址；服务器可设 `127.0.0.1` | `infra/docker-compose.yml`, 52, 70-71, 102` |
 | `POSTGRES_PASSWORD` / `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | 必填 | 凭据 | `infra/.env.example` |
-| `EMBEDDING_MODEL` / `RERANK_MODEL` / `RERANK_MODEL_FILE` / `RERANK_MAX_BATCH` / `ORT_THREADS` / `MAX_BATCH` | 见文件 | 模型与资源（本机 9GB WSL 实测安全值） | `infra/.env.example` |
+| `ORT_THREADS` / `MAX_INPUTS_PER_REQUEST` | `4` / `128` | 推理线程数、嵌入 HTTP 请求输入条数上限 | `infra/.env.example` |
 | `OPENSEARCH_ADMIN_PASSWORD` | `ChangeMe-Initial-Admin-2026!` | 安全插件关闭时**不参与校验**，仅防明文进仓库 | `infra/docker-compose.yml` |
 
 **脚本级环境变量**
@@ -295,7 +295,6 @@ create_index.py: ensure_index → _reindex(wait_for_completion=false) → wait_f
 - **日志无轮转**：`logs/app/paperbox-api.log` 已 61 万字节级，仓库没有轮转/清理策略；`logs/` 整体 gitignore（`.gitignore:24`）。
 - **数据目录口径不一致（未确认）**：`infra/.env` 实测 `POSTGRES_DATA_DIR=/var/lib/paperbox-data/pg`，而其余三个数据目录变量指向 `<仓库同级>/paperbox-data\{…}`。差异原因未核实（未跑 `docker compose config` 验证解析结果）。
 - **`healthcheck.py` 的 DSN 解析未确认**：读到的是 `host_port(env.get("POSTGRES_DSN", …)[-1])`（`scripts/healthcheck.py`），`[-1]` 的语义无法自文本解释——疑似读取工具对凭据片段做了脱敏遮盖，未在真机验证其实际行为。
-- **服务器侧动作未执行**（[project.md](../progress/project.md)）：`PAPERBOX_BIND_IP=127.0.0.1` 收敛依赖端口、按服务器内存放大 `ORT_THREADS`/`MAX_BATCH`/`RERANK_MAX_BATCH`/`OPENSEARCH_JAVA_OPTS`、三处数据搬迁（`pg_dump` / `mc mirror` / OpenSearch `_reindex`，**勿重算向量**）。
 - **`purge_deleted.py` 的边界 + 标注质量无工具**：前者只处理 `deleted_at` 非空的论文，报告里 `0 chunk doc(s)` 不代表异常；后者靠 `queries-spec.json` 的 `note` 人工把关，仓库没有标注审计工具（[README.md](../../evals/README.md)）。
 
 ## 9. SRW 评测旁路

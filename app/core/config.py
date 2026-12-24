@@ -141,7 +141,7 @@ class Settings(BaseSettings):
     embedding_model: str = Field(default=_INFERENCE["embedding_model"], alias="EMBEDDING_MODEL", pattern=r"^\S+$")
     embedding_dimension: int = Field(default=_INFERENCE["embedding_dimension"], alias="EMBEDDING_DIMENSION", gt=0)
     embedding_send_title: bool = Field(default=True, alias="EMBEDDING_SEND_TITLE")
-    embedding_batch_size: int = Field(default=16, alias="EMBEDDING_BATCH_SIZE")
+    embedding_texts_per_request: int = Field(default=16, alias="EMBEDDING_TEXTS_PER_REQUEST")
     query_vector_cache_size: int = Field(default=256, ge=0, le=4096, alias="QUERY_VECTOR_CACHE_SIZE")
     #: Per-batch HTTP timeout. The embedding container serializes inference
     #: behind a FIFO queue (T7.3), so a request can legitimately wait for the
@@ -461,11 +461,11 @@ class Settings(BaseSettings):
     def _normalize_log_level(cls, value: str) -> str:
         return value.strip().upper()
 
-    @field_validator("embedding_batch_size")
+    @field_validator("embedding_texts_per_request")
     @classmethod
-    def _check_batch_size(cls, value: int) -> int:
+    def _check_embedding_texts_per_request(cls, value: int) -> int:
         if value <= 0:
-            raise ValueError("EMBEDDING_BATCH_SIZE must be positive")
+            raise ValueError("EMBEDDING_TEXTS_PER_REQUEST must be positive")
         return value
 
     @field_validator("embedding_health_mode")

@@ -25,6 +25,19 @@ def test_embedding_request(monkeypatch, role, send_title):
     assert embedding_service.embed_texts(["text"], input_type=role, title="title", retries=0) == [[3, 4]]
 
 
+def test_texts_per_http_request(monkeypatch):
+    monkeypatch.setattr(settings, 'embedding_texts_per_request', 2)
+    calls = []
+
+    def post(texts, *args):
+        calls.append(list(texts))
+        return [[1.0] * settings.embedding_dimension for _ in texts]
+
+    monkeypatch.setattr(embedding_service, '_post_batch', post)
+    embedding_service.embed_texts(['a', 'b', 'c'])
+    assert calls == [['a', 'b'], ['c']]
+
+
 def test_rerank_top_n_keeps_original_index(monkeypatch):
     monkeypatch.setattr(settings, "rerank_enabled", True)
     monkeypatch.setattr(settings, "rerank_model", "custom/ranker")

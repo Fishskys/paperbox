@@ -133,7 +133,7 @@ def main() -> int:
         before = info(client, args.url)
         queue = before["inference"]
         print(f"url          : {args.url}")
-        print(f"model        : {settings.embedding_model} (max_batch={before['max_batch']})")
+        print(f"model        : {settings.embedding_model} (max_inputs_per_request={before['max_inputs_per_request']})")
         print(
             "queue        : workers={workers} depth={queue_depth} "
             "completed={completed} rejected={rejected}".format(**queue)
