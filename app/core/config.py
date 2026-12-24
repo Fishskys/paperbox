@@ -143,6 +143,7 @@ class Settings(BaseSettings):
     embedding_send_title: bool = Field(default=True, alias="EMBEDDING_SEND_TITLE")
     embedding_texts_per_request: int = Field(default=16, alias="EMBEDDING_TEXTS_PER_REQUEST")
     query_vector_cache_size: int = Field(default=256, ge=0, le=4096, alias="QUERY_VECTOR_CACHE_SIZE")
+    catalog_snapshot_mb: int = Field(default=24, ge=0, alias="CATALOG_SNAPSHOT_MB")
     #: Per-batch HTTP timeout. The embedding container serializes inference
     #: behind a FIFO queue (T7.3), so a request can legitimately wait for the
     #: ones ahead of it: the timeout must exceed the worst-case queue wait,

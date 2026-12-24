@@ -550,13 +550,24 @@ def list_papers(
     elif sort == "newest":
         order_clause = (Paper.created_at.desc(), Paper.id)
     limit, offset = max(1, min(limit, 200)), max(0, offset)
-    if facets_out is not None or words:
+    cached = None
+    if (
+        scope == "all" and sort == "relevance"
+        and not (status or venue_keys or types or tag_keys or author_keys)
+        and year_from is None and year_to is None
+    ):
+        from app.services import catalog_snapshot
+
+        cached = catalog_snapshot.try_page(session, words, limit, offset, facets_out)
+    if cached is not None:
+        ids, total = cached
+    elif facets_out is not None or words:
         ids, total = catalog_service.catalog_page(
             session, statement, order_clause if words else None, limit, offset, facets_out,
         )
     else:
         total = session.scalar(select(func.count()).select_from(statement.subquery()))
-    if words:
+    if cached is not None or words:
         if not ids:
             return [], total
         page = _paper_query().where(Paper.id.in_(ids), Paper.deleted_at.is_(None))

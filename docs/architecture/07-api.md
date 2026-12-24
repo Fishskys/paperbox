@@ -28,7 +28,11 @@
 
 `GET /api/papers` 的常规检索参数：`scope=all|title|authors|venue|doi|arxiv_id|abstract`（默认 title），
 `sort=relevance|newest|year_desc|year_asc|title`，`facets=true` 返回当前查询的作者、刊物、年份和类型论文计数。
-常规检索在 PostgreSQL 内共享一次匹配结果，按完整命中集统计总数及各维度前 50 个值，仅加载当前页的论文详情。统计不受分页影响，不缓存跨请求的检索结果。
+常规检索按完整命中集统计总数及各维度前 50 个值，仅加载当前页的论文详情。统计不受分页影响，不缓存查询响应。
+
+`scope=all`、`sort=relevance` 且无额外筛选时，进程可复用只读元数据快照。首次请求后台加载，大小写转换与同票顺序由 PostgreSQL 确定。每次请求检查 `pg_current_snapshot()`，加载完成后再次核对；即使无关的写事务也可能使快照失效。当前事务已分配事务号、只读副本、加载期间、超预算或其他检索方式均走 SQL。SQL 在一次匹配中计算总数、统计与关键词分页。两条路径都从数据库读取当前页详情。
+
+`CATALOG_SNAPSHOT_MB` 为每个进程快照数据的估算预算，默认 24 MiB，设为 0 禁用。预算不包含构建期间的临时对象、驱动缓冲与并发请求，非进程 RSS 上限。无需在磁盘保留缓存或同步索引。
 该接口直接读取当前元数据，保持现有过滤、`limit`/`offset` 和精确总数，不进入模型流水线。
 
 `POST /api/search` 可选 `recall_k`（1..500，至少为 top_k），启用原生论文召回窗口；`offset` 须小于该窗口，可返回不足 top_k 的最后一页。
