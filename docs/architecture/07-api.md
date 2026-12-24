@@ -28,6 +28,7 @@
 
 `GET /api/papers` 的常规检索参数：`scope=all|title|authors|venue|doi|arxiv_id|abstract`（默认 title），
 `sort=relevance|newest|year_desc|year_asc|title`，`facets=true` 返回当前查询的作者、刊物、年份和类型论文计数。
+常规检索在 PostgreSQL 内共享一次匹配结果，按完整命中集统计总数及各维度前 50 个值，仅加载当前页的论文详情。统计不受分页影响，不缓存跨请求的检索结果。
 该接口直接读取当前元数据，保持现有过滤、`limit`/`offset` 和精确总数，不进入模型流水线。
 
 `POST /api/search` 可选 `recall_k`（1..500，至少为 top_k），启用原生论文召回窗口；`offset` 须小于该窗口，可返回不足 top_k 的最后一页。

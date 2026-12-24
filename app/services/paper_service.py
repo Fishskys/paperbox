@@ -459,6 +459,7 @@ def list_papers(
         raise ValueError("unsupported metadata scope or sort")
 
     statement = _paper_query().where(Paper.deleted_at.is_(None))
+    words = []
     if status:
         statement = statement.where(Paper.status == status.strip().upper())
     if query and query.strip():
@@ -521,11 +522,6 @@ def list_papers(
                     .where(Author.normalized_name == author_key)
                 )
             )
-    total = session.execute(
-        select(func.count()).select_from(statement.order_by(None).subquery())
-    ).scalar_one()
-    if facets_out is not None:
-        facets_out.update(catalog_service.metadata_facets(session, statement))
     # Relevance ordering when a title query is present: a portable term-frequency
     # score -- how many times the query words occur in the title. Both PostgreSQL
     # and SQLite support length()/replace()/lower(), so the ordering is the same
@@ -534,7 +530,7 @@ def list_papers(
     # orders them, so a title dense in the query terms ranks first. Ties fall back
     # to newest-first, with id as a final deterministic tiebreaker (created_at has
     # only second resolution on SQLite, so it alone is not stable).
-    if query and query.strip():
+    if words and sort == 'relevance':
         title_l = func.lower(func.coalesce(Paper.title, ""))
         freq = None
         for word in words:
@@ -553,11 +549,26 @@ def list_papers(
         order_clause = (func.lower(Paper.title), Paper.id)
     elif sort == "newest":
         order_clause = (Paper.created_at.desc(), Paper.id)
+    limit, offset = max(1, min(limit, 200)), max(0, offset)
+    if facets_out is not None or words:
+        ids, total = catalog_service.catalog_page(
+            session, statement, order_clause if words else None, limit, offset, facets_out,
+        )
+    else:
+        total = session.scalar(select(func.count()).select_from(statement.subquery()))
+    if words:
+        if not ids:
+            return [], total
+        page = _paper_query().where(Paper.id.in_(ids), Paper.deleted_at.is_(None))
+        by_id = {paper.id: paper for paper in session.scalars(page)}
+        return [by_id[pid] for pid in ids if pid in by_id], total
+    # Browsing without a keyword uses the covering catalog index for statistics
+    # and an independent LIMIT query, avoiding a full-table sort.
     rows = (
         session.execute(
             statement.order_by(*order_clause)
-            .limit(max(1, min(limit, 200)))
-            .offset(max(0, offset))
+            .limit(limit)
+            .offset(offset)
         )
         .scalars()
         .all()

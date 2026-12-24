@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date
 
 import pytest
+from sqlalchemy import event
 from fastapi.testclient import TestClient
 
 from app.db.models import Paper, PaperTag, PapersTag, Venue, new_uuid
@@ -97,6 +98,28 @@ def listed_ids(session_factory, **kwargs) -> list[str]:
 # --------------------------------------------------------------------------- #
 # the service filters
 # --------------------------------------------------------------------------- #
+
+
+def test_catalog_matches_once_and_counts_beyond_page(factory):
+    first = add_paper(factory, title='ADC ADC ADC', venue='Time', year=2020)
+    add_paper(factory, title='Time ADC', year=2021)
+    add_paper(factory, title='Time', year=2022)
+    with factory() as session:
+        queries = []
+        event.listen(session.connection(), 'before_cursor_execute',
+                     lambda conn, cur, sql, *args: queries.append(sql))
+        facets = {}
+        rows, total = paper_service.list_papers(
+            session, query='ADC time', scope='all', limit=1, facets_out=facets,
+        )
+        assert total == 2 and rows[0].id == first
+        assert facets['year'] == [{'key': '2020', 'count': 1}, {'key': '2021', 'count': 1}]
+        assert sum('LIKE' in q.upper() for q in queries) == 1
+        other = {}
+        assert paper_service.list_papers(session, query='ADC time', scope='all',
+                                         offset=2, facets_out=other) == ([], 2)
+        assert facets == other
+        assert paper_service.list_papers(session, query='---', scope='all')[1] == 3
 
 
 def test_title_query_matches_words_in_any_order(factory) -> None:  # noqa: F811
