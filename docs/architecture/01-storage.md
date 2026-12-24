@@ -1,5 +1,11 @@
 # 存储层（PostgreSQL / MinIO / OpenSearch）
 
+### 单节点索引预热
+
+[依赖编排](../../infra/docker-compose.yml) 在 OpenSearch 容器内后台运行 [预热脚本](../../infra/warm_search.py)。每轮从本地接口解析 `OPENSEARCH_ALIAS` 的唯一索引，检查 `data/nodes/0/indices` 下的 Lucene 段。只读含缺页的 1 MiB 区间，优先向量和复合段；不写索引、不锁内存、不等待预热完成才提供搜索。系统页缓存可以被回收，重启、切换别名或内存紧张后仍可能遇到冷读。
+
+[配置](../../infra/.env.example) 中 `OPENSEARCH_WARM_MIB` 默认 1024，限制每轮覆盖范围，不是容器内存上限；设为 0 关闭。`OPENSEARCH_WARM_SECONDS` 默认 300，设为 0 仅检查一次。内存不足或持续补读时降低预算。日志 `index_warm` 报告覆盖和补读字节数。持久目录不变，禁止将唯一写索引放在临时盘。
+
 分块索引在 `build_mapping` 中显式设置 `index.search.concurrent_segment_search.mode=none`，避免多段并发归并导致原生混合检索中同一查询的候选和顺序波动。该设置仅约束单次查询的分段执行，不限制不同请求并发。已有索引可通过 `PUT /<index>/_settings` 动态设置，无需重建。
 
 | 项 | 内容 |

@@ -44,6 +44,9 @@ services:
       - bootstrap.memory_lock=false
       - "OPENSEARCH_JAVA_OPTS=${OPENSEARCH_JAVA_OPTS:--Xms256m -Xmx512m -XX:ActiveProcessorCount=8}"
       - "MALLOC_ARENA_MAX=${OPENSEARCH_MALLOC_ARENA_MAX:-4}"
+      - OPENSEARCH_ALIAS=${OPENSEARCH_ALIAS:-paper_chunks_current}
+      - OPENSEARCH_WARM_MIB=${OPENSEARCH_WARM_MIB:-1024}
+      - OPENSEARCH_WARM_SECONDS=${OPENSEARCH_WARM_SECONDS:-300}
       - plugins.security.disabled=true
       - DISABLE_INSTALL_DEMO_CONFIG=true
       - OPENSEARCH_INITIAL_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD:-ChangeMe-Initial-Admin-2026!}
@@ -57,7 +60,13 @@ services:
     volumes:
       - ${OPENSEARCH_DATA_DIR:-./data/opensearch}:/usr/share/opensearch/data
       - ${OPENSEARCH_BACKUP_DIR:-./data/opensearch-backups}:/mnt/backups
-    command: ["opensearch", "-Epath.repo=/mnt/backups"]
+      - ./warm_search.py:/opt/warm_search.py:ro
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        python3 /opt/warm_search.py &
+        exec ./opensearch-docker-entrypoint.sh opensearch -Epath.repo=/mnt/backups
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
       interval: 15s
