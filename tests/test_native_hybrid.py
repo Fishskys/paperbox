@@ -259,6 +259,43 @@ def test_an_empty_response_is_an_empty_hit_list() -> None:
 # --------------------------------------------------------------------------- #
 # execution
 # --------------------------------------------------------------------------- #
+def test_native_only_shares_identical_inflight_reads(monkeypatch):
+    from concurrent.futures import Future, ThreadPoolExecutor
+    from threading import Event
+    from app.services import inference_cache
+
+    waiting = Event()
+    started = Event()
+
+    class TrackedFuture(Future):
+        def result(self, *args, **kwargs):
+            waiting.set()
+            return super().result(*args, **kwargs)
+
+    class Client(FakeClient):
+        def search(self, **kwargs):
+            if kwargs['index'] == 'a':
+                started.set()
+                assert waiting.wait(5)
+            return super().search(**kwargs)
+
+    monkeypatch.setattr(inference_cache, 'Future', TrackedFuture)
+    client = Client(make_response(('c1', 'p1', 0.03, [])))
+
+    def read(index):
+        return native.native_search('q', 10, client=client, index=index, query_vector=VECTOR)
+
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(read, 'a')
+        assert started.wait(5)
+        read('b')
+        second = pool.submit(read, 'a')
+        left, right = first.result(), second.result()
+    assert left == right and left[0] is not right[0]
+    read('a')
+    assert [call['index'] for call in client.calls] == ['b', 'a', 'a']
+
+
 def test_native_search_sends_one_pipelined_request(monkeypatch) -> None:
     monkeypatch.setattr(native, "embed_text", lambda text: VECTOR)
     client = FakeClient(make_response(("c1", "p1", 0.03, [])))

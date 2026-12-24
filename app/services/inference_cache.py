@@ -28,7 +28,7 @@ class InferenceCache[T]:
         # response is shared with current waiters only, never retained.
         try:
             value = compute()
-            if value is not None:
+            if capacity > 0 and value is not None:
                 with self._lock:
                     self._values[key] = value
                     while len(self._values) > capacity:

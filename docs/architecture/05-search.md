@@ -12,6 +12,10 @@
 智能检索的 `POST /api/search` 可显式设置 `recall_k`（最多 500 篇）和 `offset`，三种模式均走 OpenSearch 原生论文 collapse，在候选窗口内重排和分页。
 省略 recall_k 的请求保留原有原生混合或 Python 片段检索路径。响应分别报告实际召回论文数与聚合片段数；重排状态以实际执行为准。
 
+`native_search` 仅合并同进程中正在执行且客户端、索引、请求体和管线一致的查询。各调用独立解析命中、排序和记录日志，查询结束后不保留引擎响应。计数和分面不在合并范围内。
+
+运行 `uv run python -m scripts.benchmark_search_latency "SAR ADC" "phase locked loop"` 对真实索引执行只读基准，可加 `--workers 4` 或 `--rerank`。按 WebUI 默认混合召回 10 篇，依次测首次、重复、同查询并发，校验结果一致性。`first` 不清理系统缓存；计时覆盖 `search_papers`，不含 HTTP、改写和日志落库。`engine_calls` 统计客户端调用，不含底层重试。
+
 **做**：
 
 - 把一条自然语言查询变成**论文级**结果：`POST /api/search`（`app/api/search.py` 的 `search()`）。

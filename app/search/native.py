@@ -47,6 +47,7 @@ Facts that cost real time to establish (one-off probe against the live cluster):
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -69,8 +70,10 @@ from app.search.hybrid import (
 )
 from app.search.opensearch import ALIAS, get_client
 from app.services.embedding_service import EmbeddingError, embed_text
+from app.services.inference_cache import InferenceCache
 
 logger = get_logger(__name__)
+_inflight = InferenceCache[Mapping[str, Any]]()
 
 #: Retrieval backends ``POST /api/search`` understands. ``native`` (this module)
 #: is the deployed default since M5; ``python`` (two legs + client-side RRF) is
@@ -331,9 +334,13 @@ def native_search(
         body["query"] = build_keyword_query(query, filters)
     elif mode == "semantic":
         body["query"] = build_semantic_query(vector, filters, k=int(size) * CANDIDATE_MULTIPLIER)
+    params = {"search_pipeline": pipeline} if mode == "hybrid" else {}
+    # Share only the raw response while the request is running. Each caller
+    # creates its own mutable hits for subsequent ranking and aggregation.
+    key = (id(client), index, json.dumps((body, params), separators=(",", ":")))
     try:
-        response = client.search(
-            index=index, body=body, params={"search_pipeline": pipeline} if mode == "hybrid" else {}
+        response = _inflight.get(
+            key, 0, lambda: client.search(index=index, body=body, params=params)
         )
     except NotFoundError as exc:
         raise SearchError(f"search index {index!r} does not exist") from exc
