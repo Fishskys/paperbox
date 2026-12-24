@@ -138,6 +138,22 @@ def parse_docling(store: FakeStore, converter: CountingConverter, **kwargs):
 # --------------------------------------------------------------------------- #
 # writing the artifacts
 # --------------------------------------------------------------------------- #
+def test_bad_page_never_cached_and_corrupt_cache_is_replaced():
+    from app.parsing.pdf import PdfParseError
+
+    store = FakeStore()
+    bad = 'Readable text. ' * 500 + '\n<!-- page-break -->\n' + '\ufffd ' * 50
+    with pytest.raises(PdfParseError, match='page 2'):
+        parse_docling(store, CountingConverter(docling_result(markdown=bad)))
+    assert not store.objects
+    converter = CountingConverter(docling_result())
+    parse_docling(store, converter)
+    store.objects[MARKDOWN_KEY] = bad.encode()
+    assert not parse_docling(store, converter).cache_hit
+    assert parse_docling(store, converter).cache_hit
+    assert converter.calls == 2
+
+
 def test_a_clean_parse_writes_markdown_json_and_meta() -> None:
     store = FakeStore()
     converter = CountingConverter(docling_result())

@@ -15,7 +15,7 @@ _gate_lock = threading.Lock()
 _gate = None
 
 
-def invoke(operation: str, data: bytes) -> dict | list:
+def invoke(operation: str, data: bytes) -> dict | list | bytes:
     from app.parsing.pdf import PdfParseError
 
     if os.environ.get("_PAPERBOX_NATIVE_PDF") == "1":
@@ -42,13 +42,21 @@ def invoke(operation: str, data: bytes) -> dict | list:
         _gate.release()
     if result.returncode:
         raise PdfParseError("PDF processor failed")
+    if operation == 'repair' and (not result.stdout or result.stdout.startswith(b'%PDF-')):
+        return result.stdout
     try:
         payload = json.loads(result.stdout)
     except (ValueError, UnicodeDecodeError) as exc:
         raise PdfParseError("PDF processor returned an invalid result") from exc
     if "error" in payload:
         raise PdfParseError(payload["error"])
-    return payload["result"]
+    return payload['result']
+
+
+def repair_fonts(data: bytes) -> bytes:
+    if b'%PDF-' not in data[:1024] or not (b'/ObjStm' in data or b'/Differences' in data):
+        return data
+    return invoke('repair', data) or data
 
 
 def _open(data):
@@ -110,6 +118,13 @@ def _lines(page):
 
 
 def _dispatch(operation, data):
+    if operation == 'repair':
+        from app.parsing.font_repair import repair
+
+        with _open(data) as document:
+            return repair(document)
+    if operation in ('metadata_bundle', 'pages', 'lines', 'layout'):
+        data = repair_fonts(data)
     if operation == "parse":
         from app.parsing import pdf, markdown
 
@@ -141,7 +156,11 @@ def main():
             payload = {"result": _dispatch(sys.argv[1], sys.stdin.buffer.read())}
         except Exception as exc:
             payload = {"error": str(exc)}
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False))
+    if isinstance(payload.get('result'), bytes):
+        # Avoid base64 and a second full-size JSON copy for repaired PDFs.
+        sys.stdout.buffer.write(payload['result'])
+    else:
+        sys.stdout.write(json.dumps(payload, ensure_ascii=False))
 
 
 if __name__ == "__main__":

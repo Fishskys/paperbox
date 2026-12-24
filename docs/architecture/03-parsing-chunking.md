@@ -6,6 +6,12 @@
 
 `app/parsing/pdf.py` 提供元数据读取与页面文本 DTO；`app/services/parser_service.py` 负责后端选择和解析产物缓存；路由、导入任务不各自实现 PDF 读取。
 
+### 字体映射与质量检查
+
+`app/parsing/font_repair.py` 在 MuPDF 隔离进程中检查 Times New Roman 和 Arial 的 Type1 子集。只有至少 16 个不同的 ASCII 字形、且至少 90% 的候选字宽与对应标准字体吻合时，才在内存副本中补充缺失的 `ToUnicode` 映射。已有映射范围、数学字体和非 ASCII 字形不推测。原件、指纹与缓存源摘要仍取原始字节。
+
+`app/parsing/text_quality.py` 检查新解析与缓存 Markdown 的页面和长行，并在切块后复查片段。密集替换字符、控制字符或典型错码触发拦截；零星特殊符号允许保留。异常缓存按未命中处理；重新解析仍不合格则以 `PARSE_FAILED` 报告问题页，停止导入，不自动启用 OCR。该检查不主动改写存量索引，已有论文需重新解析、向量化并更新索引。
+
 ## 2. 本地 PDF 处理
 
 MuPDF 的调用通过 `app/parsing/mupdf.py` 在独立 Python 子进程执行。队列在线程池中运行，不能把 native document/page 共享到这些线程。`PDF_PROCESS_CONCURRENCY` 默认 2，`PDF_PROCESS_TIMEOUT` 默认 120 秒且包含容量等待；超时终止并回收子进程，映射为 `PdfParseError`。空文件、损坏和密码不可用同样遵守领域错误契约。

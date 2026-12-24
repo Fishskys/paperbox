@@ -41,6 +41,8 @@ from app.parsing.docling_client import (
     version_from_server,
 )
 from app.parsing.markdown import ParseBundle
+from app.parsing.mupdf import repair_fonts
+from app.parsing.text_quality import GarbledTextError, check_pages
 from app.services.object_storage import ObjectNotFound, ObjectStorageError
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -177,6 +179,7 @@ def parse_pdf(
     resolved = _resolve_backend(backend)
     limit_range = _max_pages_range()
     effective_range = page_range if page_range is not None else limit_range
+    data = repair_fonts(data)
     if resolved == "docling":
         try:
             bundle = _parse_with_docling(
@@ -274,6 +277,7 @@ def _parse_with_docling(
 
     prepared = markdown_dialect.prepare_docling_markdown(result.markdown)
     marker_pages, spans = markdown_dialect.page_spans_from_markdown(prepared)
+    check_pages(prepared, spans)
     # ``page_spans_from_markdown`` returns >= 1 for any non-empty markdown, so
     # the old ``marker_pages or result.page_count`` never let docling's own
     # page count through (review 2026-10-05, P2-5): a document whose page
@@ -317,6 +321,7 @@ def _parse_with_pymupdf(data: bytes) -> ParseBundle:
     raw["headings"] = [tuple(heading) for heading in raw["headings"]]
     raw["parser_version"] = f"pymupdf {version('pymupdf')}"
     bundle = ParseBundle(**raw)
+    check_pages(bundle.markdown, bundle.spans)
     bundle.timings["total_s"] = round(time.perf_counter() - started, 4)
     return bundle
 
@@ -588,6 +593,11 @@ def _load_cached_bundle(
         return None
 
     marker_count, spans = markdown_dialect.page_spans_from_markdown(markdown)
+    try:
+        check_pages(markdown, spans)
+    except GarbledTextError as exc:
+        _log_cache_problem('garbled parse cache, parsing again', markdown_key, exc)
+        return None
     page_count = _positive_int(meta.get("page_count")) or max(marker_count, 0)
     timings = _timings(meta.get("timings"))
     timings["cache_load_s"] = round(time.perf_counter() - started, 4)

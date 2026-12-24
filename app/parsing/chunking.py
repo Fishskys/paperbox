@@ -674,7 +674,9 @@ def chunk_markdown(
     pages, sections = pages_and_sections_from_markdown(
         bundle, page_break=page_break, on_degrade=on_degrade
     )
-    return chunk_document(
+    from app.parsing.text_quality import check_text
+
+    chunks = chunk_document(
         pages,
         merge_short_sections(sections),
         target_tokens,
@@ -685,3 +687,6 @@ def chunk_markdown(
         semantic_min_tokens=semantic_min_tokens,
         on_degrade=on_degrade,
     )
+    for chunk in chunks:
+        check_text(chunk.text, chunk.page_start)
+    return chunks

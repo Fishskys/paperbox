@@ -35,6 +35,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.parsing.docling_client import DoclingFailed, DoclingUnavailable
 from app.parsing.pdf import PdfParseError
+from app.parsing.text_quality import GarbledTextError
 from app.search.opensearch import SearchIndexError
 from app.services.embedding_service import EmbeddingError
 from app.services.ingestion_service import (
@@ -200,6 +201,9 @@ def classify_failure(exc: BaseException) -> Failure:
             "PARSE_FAILED",
             f"PARSE_FAILED: the docling backend rejected the document ({detail})",
         )
+
+    if isinstance(exc, GarbledTextError):
+        return Failure('PARSE_FAILED', f'PARSE_FAILED: {detail}')
 
     if isinstance(exc, PdfParseError):
         if _mentions(exc, _KEYWORDS_ENCRYPTED):
