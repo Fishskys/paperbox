@@ -6,7 +6,7 @@ paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与
 
 ## 2. 单机安装（新建独立论文库）
 
-使用带 `deploy/images.tar` 的同架构安装包，准备 Linux、Bash、Docker Compose v2 或 Podman + podman-compose。建议 16 GB 内存。无需宿主机 Python、Java 或 Node.js。**源码克隆不含镜像**，制作方式见[用户手册](UserManual.md#单机安装包)。
+准备 Linux、Bash、Docker Compose v2 或 Podman + podman-compose。建议 16 GB 内存。离线安装使用含 `deploy/images.tar` 的同架构安装包。在线包依赖已发布的 GHCR 镜像；源码部署可先运行 `bash scripts/build_images.sh`。制作方式见[用户手册](UserManual.md#单机安装包)。
 
 ```bash
 ./paperbox init

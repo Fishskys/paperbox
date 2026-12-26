@@ -1,0 +1,38 @@
+name: Build standalone images
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+  packages: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/build_images.sh
+      - name: Assemble bundles
+        run: |
+          for image in docker.io/library/postgres:15.2-alpine docker.io/opensearchproject/opensearch:3.6.0 quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z; do docker pull "$image"; done
+          bash scripts/package_standalone.sh online --online
+          bash scripts/package_standalone.sh offline
+          tar -czf online.tar.gz online
+          tar -czf offline.tar.gz offline
+      - uses: actions/upload-artifact@v4
+        with:
+          name: paperbox-linux-amd64
+          path: '*.tar.gz'
+      - name: Publish tagged images
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(<deploy/VERSION)
+          test "$GITHUB_REF_NAME" = "v$version"
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for name in api webui; do
+            remote="ghcr.io/${GITHUB_REPOSITORY,,}/$name:$version"
+            docker tag "localhost/paperbox/$name:$version" "$remote"
+            docker push "$remote"
+          done

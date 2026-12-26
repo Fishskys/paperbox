@@ -859,4 +859,6 @@ upsert 成 `source=env` 的 admin 行；也可以直接用 `uv run python script
 - `./paperbox backup` 生成包含凭证、配置与 PostgreSQL 自定义格式转储的私有目录，并检查归档目录。它不包含 PDF、索引或模型，不能代替完整灾备。原件需独立备份。
 - `./paperbox upgrade --dry-run` 仅按本地安装记录和当前脚本版本预览，不检查远端或执行更新。`--apply` 仅允许[升级指引](UPGRADING.md)中明确支持的单机版本组合。
 
-制作安装包：在源码根目录构建 `localhost/paperbox/api:0.10.0`（上下文 `.`）、`localhost/paperbox/webui:0.10.0`（`frontend/`），预拉取 [Compose](deploy/compose.yaml) 固定的其余三个镜像。执行 `bash scripts/package_standalone.sh ../paperbox-bundle`，将生成目录整体分发给同架构机器。仅使用可信来源的安装包。
+制作安装包：执行 `bash scripts/build_images.sh`，预拉取 [Compose](deploy/compose.yaml) 固定的其余三个镜像。执行 `bash scripts/package_standalone.sh ../paperbox-bundle`，将生成目录整体分发给同架构机器。加 `--online` 可生成不带镜像的目录，目标机器执行 `./paperbox init`、`./paperbox pull`、`./paperbox start`。在线拉取要求对应版本已发布到 GHCR。仅使用可信来源的安装包。
+
+交互式初始化可选安装 local-onnx，无人值守用 `./paperbox init --local-onnx`。该扩展需 Git 和网络，固定提交的源码与配置位于 `deploy/.state/local-onnx`，模型缓存使用独立卷。与主服务共同启停，不发布宿主端口。按需在模型提供商中填写 `http://local-onnx:8091` 及外部项目清单中的模型；安装不选择模型。

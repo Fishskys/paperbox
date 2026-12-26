@@ -1,0 +1,14 @@
+services:
+  local-onnx:
+    build: ./.state/local-onnx
+    image: localhost/paperbox/local-onnx:fe3ff63
+    restart: unless-stopped
+    env_file: [./.state/local-onnx/.env]
+    environment:
+      MODEL_CACHE_DIR: /models
+      MODELS_CONFIG: /srv/models.yaml
+    volumes:
+      - model-cache:/models
+      - ./.state/local-onnx/models.yaml:/srv/models.yaml:ro
+volumes:
+  model-cache: {}

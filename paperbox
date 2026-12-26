@@ -12,7 +12,7 @@ backup_settings() {
 }
 case ${1:-help} in
   help|-h|--help)
-    echo 'paperbox init | start | stop | restart | status | logs [service] | doctor | config check|apply | backup | upgrade --dry-run|--apply'
+    echo 'paperbox init [--local-onnx] | pull | version | start | stop | restart | status | logs [service] | doctor | config check|apply | backup | upgrade --dry-run|--apply'
     exit ;;
   version) echo "package $version; installed $(cat .state/installed 2>/dev/null || echo none)"; exit ;;
   init)
@@ -23,6 +23,25 @@ case ${1:-help} in
       [[ ! -e .state/installed ]] || die 'Restore deploy/.state/identity from backup first.'
       id=$(random_hex)
       (set -C; printf 'pb%s\n%s\n%s\n' "${id:0:12}" "$(random_hex)" "$(random_hex)" > .state/identity)
+    fi
+    if [[ ! -e .state/onnx && ( ${2:-} == --local-onnx || -t 0 ) ]]; then
+      choice=y
+      if [[ ${2:-} != --local-onnx ]]; then
+        read -rp 'Install optional local-onnx from GitHub (requires network)? [y/N] ' choice
+      fi
+      if [[ $choice == [Yy] ]]; then
+        stage='fetching local-onnx'
+        ref=fe3ff63897d284c5d4c512b860e5778ee1d1c105
+        if [[ ! -d .state/local-onnx ]]; then
+          tmp=$(mktemp -d .state/source-XXXXXXXX)
+          git clone --no-checkout https://github.com/Fishskys/local-onnx.git "$tmp"
+          git -C "$tmp" checkout --detach "$ref"
+          cp "$tmp/.env.example" "$tmp/.env"
+          mv "$tmp" .state/local-onnx
+        fi
+        [[ $(git -C .state/local-onnx rev-parse HEAD) == "$ref" ]] || die 'Unexpected local-onnx revision'
+        touch .state/onnx
+      fi
     fi ;;
 esac
 [[ -s .state/identity && -f .env && -f advanced.env ]] || die 'Run ./paperbox init first.'
@@ -40,7 +59,9 @@ elif command -v podman-compose >/dev/null; then
 else
   die 'Install Docker with Compose v2 or Podman with podman-compose.'
 fi
-dc() { "${compose[@]}" -p "$project" -f compose.yaml "$@"; }
+files=(-f compose.yaml)
+if [[ -e .state/onnx ]]; then files+=(-f onnx.yaml); fi
+dc() { "${compose[@]}" -p "$project" "${files[@]}" "$@"; }
 port() {
   local value
   value=$(sed -n "s/^$1=//p" .env)
@@ -93,11 +114,25 @@ wait_ready() {
   doctor
 }
 load_images() {
-  if [[ -f images.tar ]] && ! cmp -s images.sha256 .state/loaded; then
+  stage='loading offline images'
+  if [[ -f images.tar ]] && { ! cmp -s images.sha256 .state/loaded || ! "$engine" image inspect "localhost/paperbox/api:$version" "localhost/paperbox/webui:$version" >/dev/null 2>&1; }; then
     sha256sum -c images.sha256
     "$engine" load -i images.tar
     cp images.sha256 .state/loaded
   fi
+  if [[ ! -f images.tar && ! -e .state/pulled ]] && ! "$engine" image inspect "localhost/paperbox/api:$version" "localhost/paperbox/webui:$version" >/dev/null 2>&1; then
+    pull
+  fi
+}
+pull() {
+  stage='pulling online images'
+  for name in api webui; do
+    remote="ghcr.io/fishskys/paperbox/$name:$version"
+    "$engine" pull "$remote"
+    "$engine" tag "$remote" "localhost/paperbox/$name:$version"
+  done
+  dc pull postgres minio opensearch
+  echo "$version" > .state/pulled
 }
 start() {
   check
@@ -105,6 +140,10 @@ start() {
   validate
   stage='storage startup'
   dc up -d postgres minio opensearch
+  if [[ -e .state/onnx ]]; then
+    stage='local-onnx build and startup'
+    dc up -d --build local-onnx
+  fi
   if [[ ! -e .state/installed ]]; then
     stage='database and search initialization'
     dc run --rm --no-deps -T api .venv/bin/python - < bootstrap.py
@@ -116,6 +155,7 @@ start() {
 }
 case $1 in
   init) check; echo 'Run ./paperbox start' ;;
+  pull) check; pull ;;
   config)
     [[ ${2:-} == check || ${2:-} == apply ]] || die 'Expected config check or apply'
     check; load_images; validate
