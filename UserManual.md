@@ -3,13 +3,21 @@
 本手册覆盖**部署、配置、接口与排障**四件事，对应版本 **0.10.0**。
 只想先跑起来看效果，读 [README](README.md) 的「快速开始」即可；本文是它的展开版。
 
+**系统管理 → 系统配置**：管理员可按中文名称或环境变量名查找配置，跨分类修改后统一保存。标记「重启 API 后生效」的项目在下次启动时加载，独立安装可在任务结束后运行 `./paperbox restart`。其余配置由后续调用读取，不追溯已有数据。恢复部署值会删除该项的 WebUI 覆盖。鉴权、端口、存储和文件访问权限仍在部署侧管理。关闭鉴权时，能访问 API 的人拥有管理员权限，请限制网络访问。
+
+「模型提供商」集中展示向量与精排连接，两类列表独立选择，均可留空。部署侧的单连接以只读方式展示，命名提供商可新增、编辑或移除。「导入与队列」包含压缩包限制与临时文件清理。
+
+添加向量提供商时填写服务根地址和模型，按需输入密钥，点击「自动检测」会发起一次短文本推理，可能产生费用。返回的维度只回填到表单，也可手动填写。确认后选择要使用的提供商，再保存。更换名称或地址需重新输入密钥。不指定时沿用部署的单连接配置（若有）。切换模型前先检查索引兼容性；维度冲突会阻止 API 启动，同维度不同模型也可能需要重建索引。
+
+WebUI 保存的配置优先于环境变量，不修改 `.env`。源码运行使用 `data/settings/runtime.json`，Compose 使用 `settings` 卷。配置文件及 `./paperbox backup` 中的 `runtime.json` 可能含明文服务密钥，请限制访问。如因配置无法启动，停止 API 后将该文件移出配置目录以回退到部署值，或从备份恢复并保持原属主及 `0600` 权限。
+
 论文图片功能需先迁移数据库并准备 Java 21/JAR，部署、配置及预览消费契约见[论文图片](docs/architecture/12-paper-figures.md)。默认显式提取，自动候选标为需要复核；区域 PDF 保留原生质量但不是脱敏文件。图片修改接口需要 write 权限。
 
 管理员可在 WebUI「系统管理 → 系统清理」查看保留策略、预览清理、按范围永久删除软删论文，以及认领和淘汰历史索引。新增自动历史清理默认关闭，`CLEANUP_AUTO_ENABLED=true` 仅启用普通历史保留；原有上传 GC 独立运行，永久删除和索引淘汰始终需要预览确认。配置、保护边界与 CLI 示例见[系统清理](docs/architecture/14-system-cleanup.md)。
 
 「系统管理 → 数据与日志」包含状态与日志两个标签页。状态卡片显示服务、依赖、后端内存及可读取的本地容器内存；无法采集时明确显示不可用。日志支持级别、时间、模块、请求 ID 和关键词筛选及 JSON 导出，需要配置 `LOG_FILE`；默认只扫描最近 8 MiB，超出范围会提示，导出包含该窗口内全部筛选结果。配置及接口见[数据与日志](docs/architecture/15-data-and-logs.md)。
 
-- 第 1 章 详细部署教程：应用配置 + 四个容器的配置（全部以表格给出：变量名 / 作用 / 默认值 / 可选值）
+- 第 1 章 详细部署教程：应用配置 + 三个容器的配置（全部以表格给出：变量名 / 作用 / 默认值 / 可选值）
 - 第 2 章 API：全部接口的说明、端点与参数
 - 第 3 章 常见问题：各种状态码与错误符号的含义，以及使用过程中会遇到的问题
 
@@ -28,10 +36,10 @@
 
 | 项 | 要求 | 说明 |
 |---|---|---|
-| Docker + Docker Compose | 必需 | 跑 PostgreSQL / OpenSearch / MinIO / Embedding 四个容器 |
+| Docker + Docker Compose | 必需 | 跑 PostgreSQL / OpenSearch / MinIO 三个容器 |
 | [uv](https://docs.astral.sh/uv/) | 必需 | 管理 Python 环境（`uv sync` 按锁文件建 `.venv`），不要用 `pip install` |
-| 系统内存 | ≥ 8 GB（推荐 16 GB） | 四个容器常驻约 6–7 GB（embedding 冷启动后 ~4 GB、OpenSearch ~1.3 GB） |
-| 磁盘 | ≥ 10 GB | 含容器镜像（OpenSearch ~1 GB、embedding 镜像 ~1 GB）与数据目录 |
+| 系统内存 | ≥ 8 GB（推荐 16 GB） | 按索引规模调整 |
+| 磁盘 | ≥ 10 GB | 含容器镜像（OpenSearch ~1 GB）与数据目录 |
 | 可选：docling-serve | 非必需 | 第二解析后端，用来更好地处理双栏/表格论文；不部署则自动降级为内置 pymupdf 解析 |
 
 ### 1.2 部署步骤（默认配置，无需改任何配置项）
@@ -41,12 +49,12 @@
 git clone https://github.com/Fishskys/paperbox.git
 cd paperbox
 
-# 2) 复制两份配置模板（模板值即可直接使用）
+# 2) 复制两份配置模板
 cp infra/.env.example infra/.env     # 容器配置
 cp .env.example .env                 # 应用配置
 
-# 3) 先在独立 local-onnx 源码目录构建 local-onnx/server 镜像，或配置 LOCAL_ONNX_IMAGE。
-# 起依赖容器（postgres / opensearch / minio / embedding；要用本机 docling 就加 --profile local-docling）
+# 3) 按需在根 .env 配置外部向量和精排接口（地址、模型、维度和凭证）。
+# 起依赖容器（postgres / opensearch / minio；要用本机 docling 就加 --profile local-docling）
 cd infra && docker compose up -d && cd ..
 
 # 4) Python 环境（按 uv.lock 建 .venv）
@@ -64,7 +72,7 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8077
 
 | 步骤 | 如何确认成功 |
 |---|---|
-| 3) 容器 | `docker compose ps` 四个服务都 `healthy`；`curl http://127.0.0.1:9200`、`curl http://127.0.0.1:8090/health` 有响应 |
+| 3) 容器 | `docker compose ps` 三个服务都 `healthy`；`curl http://127.0.0.1:9200` 有响应 |
 | 5) 建表/索引 | `uv run python scripts/create_index.py` 回显索引名、字段与分词器；重复执行不报错 |
 | 6) 启动 | 日志出现 `paperbox 0.10.0 starting`；`curl http://127.0.0.1:8077/health` 六个依赖（PG / OpenSearch / MinIO / embedding / rerank / docling）都是 `ok` 且 `degraded` 为 `false`（`docling` 报 `disabled` 只说明 `DOCLING_URL` 为空，不算降级） |
 
@@ -78,7 +86,7 @@ uv run python scripts/healthcheck.py
 
 > **Windows 开发机**：依赖容器跑在 WSL2 里，第 3 步换成
 > `wsl -e bash -lc "cd /mnt/<盘>/.../paperbox/infra && docker compose up -d"`；
-> 若从 Windows 访问容器端口不通，需要在 WSL 里放行端口（`wsl -e -u root bash -lc "ufw allow 9200/tcp"`，9000/8090/5432 同理）。
+> 若从 Windows 访问容器端口不通，需要在 WSL 里放行端口（`wsl -e -u root bash -lc "ufw allow 9200/tcp"`，9000/5432 同理）。
 > 地址一律写 `127.0.0.1`，不要写 `localhost`（见 [#3.5](#35-使用中会遇到的问题) Q8）。
 
 ### 1.3 应用配置（根 `.env`）
@@ -107,18 +115,22 @@ uv run python scripts/healthcheck.py
 
 | 变量名 | 作用 | 默认值 | 可选值 / 说明 |
 |---|---|---|---|
-| `EMBEDDING_URL` | 推理根地址 | `http://127.0.0.1:8090` | 不带 `/v1` |
-| `EMBEDDING_MODEL` | 请求模型 | `intfloat/multilingual-e5-large` | 对应清单 ID |
-| `EMBEDDING_DIMENSION` | 向量维度 | `1024` | 必须与索引 `knn_vector.dimension` **和容器模型的实测输出维度**一致；启动时三方对账，不符拒绝启动（见 [#3.5](#35-使用中会遇到的问题) Q19） |
-| `EMBEDDING_TEXTS_PER_REQUEST` | 每次请求条数 | `16` | 不超过 `MAX_INPUTS_PER_REQUEST` |
+| `EMBEDDING_PROVIDERS` | 向量提供商列表 | `[]` | 每项填写名称、服务地址、模型和维度，见[新增提供商](docs/architecture/04-embedding.md#提供商列表) |
+| `EMBEDDING_PROVIDER` | 当前向量提供商 | 空 | 按名称选择，留空使用单服务字段 |
+| `EMBEDDING_URL` | 推理根地址 | 空 | 不带 `/v1` |
+| `EMBEDDING_MODEL` | 请求模型 | 空 | 对应外部服务模型 ID |
+| `EMBEDDING_DIMENSION` | 向量维度 | 空 | 必须与索引 `knn_vector.dimension` **和外部模型的实测输出维度**一致；启动时三方对账，不符拒绝启动（见 [#3.5](#35-使用中会遇到的问题) Q19） |
+| `EMBEDDING_TEXTS_PER_REQUEST` | 每次请求条数 | `16` | 不超过服务限制 |
 | `EMBEDDING_SEND_TITLE` | 传递文档标题 | `true` | 由模型前缀决定是否使用 |
 | `EMBEDDING_HEALTH_MODE` | 探针模式 | `container` | 检查模型 ID、类型与维度 |
 | `EMBEDDING_API_KEY` / `RERANK_API_KEY` | 两个客户端的 Bearer 凭证 | 空 | 启用鉴权时设置 |
 | `EMBEDDING_TIMEOUT` | 单批等待秒数 | `300` | 含排队 |
 | `EMBEDDING_MAX_RETRIES` | 每批额外重试次数 | `2` | 退避 `0.5 × 2^n` 秒 |
-| `RERANK_ENABLED` | 是否具备精排能力 | `true` | 设为 `false` 时精排请求直接跳过（`rerank=true` 也无效） |
-| `RERANK_MODEL` | 精排模型 | `hindsight-ai/hs-rerank-1` | 对应清单 ID |
-| `RERANK_URL` | 精排服务地址 | `http://127.0.0.1:8090` | 与 `EMBEDDING_URL` 同服务 |
+| `RERANK_ENABLED` | 是否具备精排能力 | `false` | 设为 `false` 时精排请求直接跳过（`rerank=true` 也无效） |
+| `RERANK_PROVIDERS` | 精排提供商列表 | `[]` | 每项填写名称、服务地址和模型，不需要维度 |
+| `RERANK_PROVIDER` | 当前精排提供商 | 空 | 按名称选择，留空使用单服务字段 |
+| `RERANK_MODEL` | 精排模型 | 空 | 对应外部服务模型 ID |
+| `RERANK_URL` | 精排服务地址 | 空 | 可与向量服务不同 |
 | `RERANK_TIMEOUT` | 精排超时 | `60` | 超时降级为一阶段排序 |
 | `RERANK_CANDIDATES` | 精排候选过取倍数 | `5` | 合法值 ≥1；候选池 = `top_k × 此值`，同时决定 native 路径每篇进精排的块数上限 |
 
@@ -287,14 +299,13 @@ docker exec paperbox-postgres psql -U postgres -d paperbox -tAc "show timezone; 
 
 ### 1.4 容器配置（`infra/.env`）
 
-#### 1.4.1 四个容器总览
+#### 1.4.1 三个容器总览
 
 | 容器名 | 镜像 / 构建 | 端口（宿主→容器） | 数据目录变量 | 健康检查 | 起不来的典型原因 |
 |---|---|---|---|---|---|
 | `paperbox-postgres` | `postgres:15.2-alpine` | `5432` | `POSTGRES_DATA_DIR` | `pg_isready` | `POSTGRES_PASSWORD` 未设（必填） |
 | `paperbox-opensearch` | `opensearchproject/opensearch:3.6.0` | `9200` | `OPENSEARCH_DATA_DIR` + `OPENSEARCH_BACKUP_DIR` | `_cluster/health` | 内存不足；改了 `path.repo` 未重建容器 |
 | `paperbox-minio` | `minio/minio:RELEASE.2025-07-23T15-54-02Z-cpuv1` | `9000`（API）、`9001`（控制台） | `MINIO_DATA_DIR` | `/minio/health/live` | `MINIO_ROOT_USER/PASSWORD` 未设（必填） |
-| `paperbox-embedding` | `local-onnx/server` | `8090` | [部署与配置](docs/architecture/04-embedding.md) |
 | `paperbox-docling`（可选） | 官方 `quay.io/docling-project/docling-serve-cpu`（tag 见 compose 注释） | `8091→5001` | `DOCLING_DATA_DIR` | `/health` | 只带 `--profile local-docling` 才启动；内存上限给小了会被 OOM-kill |
 
 **时区**：五个服务统一 `TZ=${TZ:-Asia/Shanghai}`（缺省即 `Asia/Shanghai`，见 [#1.3.6](#136-分块)）。
@@ -319,22 +330,11 @@ Postgres 额外设 `PGTZ`，容器内的 `psql` 才不会退回 UTC。**MinIO �
 | `OPENSEARCH_DATA_DIR` | 检索库数据目录 | `./data/opensearch` | |
 | `OPENSEARCH_BACKUP_DIR` | 快照仓库落点 | `./data/opensearch-backups` | 挂到容器 `/mnt/backups`，与 `-Epath.repo` 一致 |
 | `MINIO_DATA_DIR` | 对象存储数据目录 | `./data/minio` | |
-| `EMBEDDING_MODELS_DIR` | 向量/精排模型缓存目录 | `./data/embedding-models` | 换机时可整体搬运，避免重新下载 |
 | `DOCLING_DATA_DIR` | docling 缓存目录（可选容器） | `./data/docling` | 模型在镜像里，这里只放缓存 |
 
 > 改数据目录后必须 `docker compose up -d --force-recreate <服务>`（**只 `restart` 不生效**，挂载在创建时就固定了），> 且换目录前请先停容器并把旧目录整体复制过去。
 
-#### 1.4.4 模型与资源（embedding 容器）
-
-| 变量名 | 作用 | 默认值 | 可选值 / 说明 |
-|---|---|---|---|
-| `MODEL_CATALOG` | 模型清单 | `./models.yaml` | 登记模型权重、前缀和分批策略 |
-| `MAX_INPUTS_PER_REQUEST` | 单次嵌入请求的输入条数上限 | `128` | 超出返回 422，不限制精排候选数 |
-| `ORT_THREADS` | 会话线程数 | `2` | 按 CPU 预算调整 |
-| `INFERENCE_WORKERS` | 并发 | `2` | 内存紧张时调小 |
-| `INFERENCE_QUEUE_DEPTH` | 队列深度 | `128` | 队满返回 503 |
-
-#### 1.4.5 可选：docling 解析容器
+#### 1.4.4 可选：docling 解析容器
 
 | 变量名 | 作用 | 默认值 | 可选值 / 说明 |
 |---|---|---|---|
@@ -359,10 +359,10 @@ cd infra && docker compose --profile local-docling up -d docling
 
 | 形态 | 做法 | 适用 |
 |---|---|---|
-| A. 应用直跑宿主（推荐） | 依赖容器（postgres / opensearch / minio / embedding，另可按需 `--profile local-docling` 起 docling）跑 docker，应用用 `uv run uvicorn` 或 systemd 托管，依赖地址填 `127.0.0.1` | 单机部署、最省事 |
+| A. 应用直跑宿主（推荐） | 依赖容器（postgres / opensearch / minio，另可按需 `--profile local-docling` 起 docling）跑 docker，应用用 `uv run uvicorn` 或 systemd 托管，依赖地址填 `127.0.0.1` | 单机部署、最省事 |
 | B. 应用也容器化 | `docker compose -f docker-compose.yml up -d --build`（根目录那份 compose 只打包应用） | 要统一编排时 |
 
-形态 B 的两个要点：依赖地址要么指向宿主网关 `host.docker.internal`（根 compose 已配 `extra_hosts`），要么把两份 compose 加进同一张 external 网络、地址直接写服务名（`postgres:5432` / `opensearch` / `minio` / `embedding`）。
+形态 B 的两个要点：依赖地址要么指向宿主网关 `host.docker.internal`（根 compose 已配 `extra_hosts`），要么把两份 compose 加进同一张 external 网络、地址直接写服务名（`postgres:5432` / `opensearch` / `minio`）。
 
 **安全建议**：`infra/.env` 设 `PAPERBOX_BIND_IP=127.0.0.1`，只暴露应用端口（8077，或经反代走 443）；
 `PAPER_API_KEY` 换成强口令；依赖服务不要直接暴露公网。
@@ -492,7 +492,7 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8077 --workers 1
 | 方法 | 端点 | 说明 | 参数 |
 |---|---|---|---|
 | GET | `/` | 服务名、版本、文档地址 | 无 |
-| GET | `/health` | 应用存活 + 六个依赖（PG / OpenSearch / MinIO / Embedding / rerank / docling）的状态，免鉴权；`degraded` 汇总必需依赖是否就绪，`dependencies` 带每项详情（状态、延迟、原因）；docling 未配 `DOCLING_URL` 时报 `disabled` 且不影响 `degraded` | 无 |
+| GET | `/health` | 应用存活 + 六个依赖（PG / OpenSearch / MinIO / rerank / docling）的状态，免鉴权；`degraded` 汇总必需依赖是否就绪，`dependencies` 带每项详情（状态、延迟、原因）；docling 未配 `DOCLING_URL` 时报 `disabled` 且不影响 `degraded` | 无 |
 | GET | `/api/consistency` | 三端只读对账：逐篇核对「文件记录 ↔ 对象存储对象」「切块记录 ↔ 索引文档」；响应另含两份普查 `parser_backends`（解析后端）与 `embedding_models.{chunks,documents}`（切块与索引文档各按 embedding 模型计数，`unknown` = 记录该列之前入库的） | `limit`（默认 200，1–1000）、`parser_papers`（默认 `false`，为 `true` 时附上每个解析后端下的存活论文清单） |
 
 ### 2.3 导入（五个入口）
@@ -675,7 +675,7 @@ uv run python scripts/import_metadata.py tests/metadata/ieee_metadata_example.js
 | 422 Unprocessable Entity | 参数校验失败 | 字段类型/取值非法；响应体含 `loc`/`msg`/`type`，对照定位。常见：单文件超 `INGEST_MAX_FILE_MB`、文件数超 `INGEST_MAX_FILES_PER_REQUEST`、`identifier` 的 scheme 不认识 |
 | 429 Too Many Requests | 被准入限流 | 在途上传请求超 `INGEST_UPLOAD_CONCURRENCY`，或多文件请求遇上队列水位；**按响应头 `Retry-After` 退避重试**（秒） |
 | 500 Internal Server Error | 服务端异常 | 看应用日志；多为外部依赖返回了非预期响应 |
-| 503 Service Unavailable | 依赖暂不可用 | 检索后端不可用（查询向量化失败、索引异常）、对象存储不可用、删除论文时的清理失败；推理容器队满也会以 503 体现（`inference queue full`）。退避重试，必要时调 `INFERENCE_QUEUE_DEPTH` |
+| 503 Service Unavailable | 依赖暂不可用 | 检查外部向量服务、检索索引、对象存储或删除清理任务，退避后重试 |
 
 ### 3.2 作业错误码（`error_code`）
 
@@ -692,7 +692,7 @@ uv run python scripts/import_metadata.py tests/metadata/ieee_metadata_example.js
 | `DUPLICATE_FINGERPRINT` | 同一篇论文已存在（指纹重复） | 不是错误：库里去重生效。要强制重导先删除原论文 |
 | `PARSE_BACKEND_UNAVAILABLE` | 指定的解析后端不可达且**不允许降级** | 只出现在「明确要求某后端且禁止回退」的调用（如验收脚本）；正常流水线会降级并记账 |
 | `PARSE_FAILED` | 解析失败 | 看 `error_message` 细节；换解析后端（`PARSER_BACKEND`）再试 |
-| `EMBEDDING_FAILED` | 向量化失败 | 检查 `paperbox-embedding` 容器与 `EMBEDDING_TIMEOUT`（排队过久会表现为批次失败） |
+| `EMBEDDING_FAILED` | 向量化失败 | 检查 外部向量接口与 `EMBEDDING_TIMEOUT`（排队过久会表现为批次失败） |
 | `INDEX_FAILED` | 写索引失败 | 检查 OpenSearch 是否健康、索引映射是否匹配（未声明字段会被 `strict` 拒绝） |
 | `STORAGE_FAILED` | 对象存储读写失败 | 检查 MinIO 容器与凭据 |
 | `INTERRUPTED` | 进程重启打断了作业 | 用 `POST /api/jobs/{job_id}/retry` 重试 |
@@ -733,8 +733,7 @@ uv run python scripts/import_metadata.py tests/metadata/ieee_metadata_example.js
 多半是精排降级（见 [#3.4](#34-响应里的空值符号)）。候选数 = `top_k × RERANK_CANDIDATES`，多语言档每候选约 0.06–0.3 秒，`top_k=10` 就可能是几十秒；把 `RERANK_TIMEOUT` 调到 `60` 再看日志里有没有 `rerank request failed`。
 
 **Q2 检索报 503？**
-两处来源：① 推理队列满（日志 `inference queue full (depth=..., workers=1)`）—— 降低并发、稍后重试，或调大容器 `INFERENCE_QUEUE_DEPTH`（定值规矩：`depth × 单次推理耗时 ≤ EMBEDDING_TIMEOUT / 2`）；
-② 向量/精排容器没起来 —— `docker compose ps` 看 `paperbox-embedding` 是否 healthy。
+检查外部服务地址、凭证和请求限制，必要时降低并发或减小每批条数。
 
 **Q3 导入一直停在 `QUEUED`？**
 `INGEST_CONCURRENCY` 是同时跑的流水线数（默认 2），排队是正常行为；用 `GET /api/jobs/queue` 看队列深度。
@@ -757,7 +756,7 @@ uv run python scripts/import_metadata.py tests/metadata/ieee_metadata_example.js
 地址写成了 `localhost`。Windows 上 `localhost` 优先解析到 IPv6 回环，而 WSL2 的镜像网络不转发 IPv6 回环，每次连接先撞约 8 秒超时才退回 IPv4。**所有地址一律写 `127.0.0.1`**。
 
 **Q9 Windows 上 `curl` 容器端口不通（连接超时）？**
-WSL2 里的依赖端口要在 WSL 的防火墙里放行：`wsl -e -u root bash -lc "ufw allow 9200/tcp"`（9000/8090/5432 同理）。
+WSL2 里的依赖端口要在 WSL 的防火墙里放行：`wsl -e -u root bash -lc "ufw allow 9200/tcp"`（9000/5432 同理）。
 放行后 `uv run python scripts/healthcheck.py` 应全绿。
 
 **Q10 解析一篇论文很慢（几十秒到几分钟）？**
@@ -774,11 +773,11 @@ WSL2 里的依赖端口要在 WSL 的防火墙里放行：`wsl -e -u root bash -
 「不许静默失效」）；其次是 `PARSER_BACKEND` / `SEARCH_BACKEND` 填了非法值（只接受 `docling|pymupdf` 与 `native|python`）。
 
 **Q13 想换精排模型或向量模型？**
-精排：在 `infra/models.yaml` 登记模型后重建服务容器，根 `.env` 修改 `RERANK_MODEL` 并重启应用。
+精排：在 `RERANK_PROVIDERS` 新增条目，修改 `RERANK_PROVIDER` 并启用 `RERANK_ENABLED` 后重启应用。单服务配置也可继续使用。
 向量：换模型必须**新建索引**并切换别名（向量维度/空间不可原地替换），然后重算向量（`reindex`）。
 
 **Q14 机器内存吃紧 / 容器被 OOM-kill？**
-优先降低推理服务的并发数 `INFERENCE_WORKERS`，再调整线程数和驻留策略。前向组批由 local-onnx 管理，Paperbox 的 `EMBEDDING_TEXTS_PER_REQUEST` 仅控制 HTTP 请求条数。
+降低导入并发，调整 `EMBEDDING_TEXTS_PER_REQUEST` 控制单次请求条数。
 
 **Q15 客户端连 MCP 报 421 / "Invalid Host header"？**
 客户端的 `Host` 不在 `MCP_ALLOWED_HOSTS` 里。把**该客户端实际访问用的 IP/主机名**加进去 ——
@@ -803,7 +802,7 @@ WSL2 里的依赖端口要在 WSL 的防火墙里放行：`wsl -e -u root bash -
 带写模式因产品删除是软删，会留一条 `deleted` 状态的探针记录。需要时用 `scripts/cleanup.py --paper-id UUID` 预览，再用 `--apply-preview JOB_ID` 永久删除该探针。旧 `purge_deleted.py --hard` 不再允许无预览删除全部软删论文。
 
 **Q19 启动时报 embedding 维度不一致（`RuntimeError ... EMBEDDING_DIMENSION`）？**
-应用启动时会做三方对账：容器模型的**实测输出维度** ↔ `.env` 的 `EMBEDDING_DIMENSION` ↔ 活索引
+应用启动时会做三方对账：外部模型的**实测输出维度** ↔ `.env` 的 `EMBEDDING_DIMENSION` ↔ 活索引
 `knn_vector` 的 dimension。报错说明三处至少有一处与另两处不符，改完重启即可：
 换过模型就同步 `EMBEDDING_DIMENSION`；索引是旧维度就指向新索引并整库重嵌。
 **换 embedding 模型 = 整库重嵌（同维度也一样）**，完整步骤见 `docs/architecture/04-embedding.md` [#9](docs/architecture/04-embedding.md#9-换-embedding-模型-runbook)。
@@ -849,3 +848,15 @@ upsert 成 `source=env` 的 admin 行；也可以直接用 `uv run python script
 `/health` 不会每次都重探整个依赖栈。
 `EMBEDDING_HEALTH_MODE` 只影响探针。未启用的可选服务返回 `disabled`，
 不影响 `degraded`。
+
+## 单机安装包
+
+在新目录解压后执行 `./paperbox init` 和 `./paperbox start`。首次启动校验并载入镜像、启动三个存储依赖，等待数据库和检索服务就绪，执行迁移、创建索引和检索管道，随后启动 API 和 WebUI。初始化失败可修复原因后重新 `start`。已初始化的库跳过建表建索引。默认只发布两个回环端口，鉴权沿用应用默认策略。
+
+- `deploy/.env` 只需关注 `PB_WEB_PORT`、`PB_API_PORT`、`PB_TZ`；镜像可按模板覆盖。`deploy/advanced.env` 可填应用配置，容器内部地址与存储凭证由编排管理。变更后用 `stop`、`start` 重建容器。
+- `./paperbox config check` 检查端口格式和编排；`status`、`logs [服务名]`、`doctor`、`restart` 用于日常维护。接口可在系统配置中接入，也可用 `deploy/advanced.env` 提供部署值。
+- 每套安装使用独立的命名卷 `database`、`objects`、`search`。保留 `deploy/.state` 和原容器引擎，不要将安装目录连同身份文件复制为第二套实例。
+- `./paperbox backup` 生成包含凭证、配置与 PostgreSQL 自定义格式转储的私有目录，并检查归档目录。它不包含 PDF、索引或模型，不能代替完整灾备。原件需独立备份。
+- `./paperbox upgrade --dry-run` 仅按本地安装记录和当前脚本版本预览，不检查远端或执行更新。`--apply` 仅允许[升级指引](UPGRADING.md)中明确支持的单机版本组合。
+
+制作安装包：在源码根目录构建 `localhost/paperbox/api:0.10.0`（上下文 `.`）、`localhost/paperbox/webui:0.10.0`（`frontend/`），预拉取 [Compose](deploy/compose.yaml) 固定的其余三个镜像。执行 `bash scripts/package_standalone.sh ../paperbox-bundle`，将生成目录整体分发给同架构机器。仅使用可信来源的安装包。

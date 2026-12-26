@@ -1,0 +1,118 @@
+import os
+import shutil
+import subprocess
+from contextlib import nullcontext
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_storage_wait_checks_status_without_string_timeout(monkeypatch):
+    from deploy import bootstrap
+
+    client = Mock()
+    client.cluster.health.side_effect = [{'status': 'red'}, {'status': 'yellow'}]
+    monkeypatch.setattr(bootstrap, 'get_client', lambda: client)
+    monkeypatch.setattr(bootstrap, 'SessionLocal', lambda: nullcontext(Mock()))
+    monkeypatch.setattr(bootstrap.time, 'sleep', lambda _: None)
+    assert bootstrap.wait_for_storage() is client
+    assert client.cluster.health.call_count == 2
+    client.cluster.health.assert_called_with()
+
+
+@pytest.fixture
+def cli(tmp_path):
+    deploy = tmp_path / 'deploy'
+    deploy.mkdir()
+    for name in ('.env.example', 'advanced.env.example', 'compose.yaml', 'bootstrap.py'):
+        shutil.copy(ROOT / 'deploy' / name, deploy)
+    shutil.copy(ROOT / 'paperbox', tmp_path)
+    docker = tmp_path / 'docker'
+    docker.write_text('''#!/bin/bash
+echo "$*" >> ../calls
+case "$*" in
+  *' run '*) exit "${BOOT_EXIT:-0}" ;;
+  *pg_dump*) echo database ;;
+  *pg_restore*) grep -q database ;;
+esac
+''')
+    docker.chmod(0o700)
+
+    def run(*args, ok=True, **env):
+        result = subprocess.run(
+            ['./paperbox', *args], check=False, cwd=tmp_path, capture_output=True, text=True,
+            env=dict(env, PATH=f'{tmp_path}:{os.environ["PATH"]}'),
+        )
+        assert (result.returncode == 0) == ok, result.stderr
+        return result.stdout
+
+    run('init')
+    return run
+
+
+def test_inference_is_external(cli, tmp_path):
+    for path in ('deploy/compose.yaml', 'infra/docker-compose.yml'):
+        compose = (ROOT / path).read_text()
+        assert '\n  embedding:' not in compose
+        assert 'EMBEDDING_URL:' not in compose and 'RERANK_URL:' not in compose
+    config = tmp_path / 'deploy/advanced.env'
+    assert 'EMBEDDING_URL=' in config.read_text()
+    config.write_text('EMBEDDING_URL=http://external.test:8123\nRERANK_ENABLED=false\n')
+    cli('init')
+    cli('start')
+    assert 'external.test' in config.read_text()
+    assert ' up -d postgres minio opensearch\n' in (tmp_path / 'calls').read_text()
+
+
+def test_init_preserves_config_and_credentials(cli, tmp_path):
+    identity = tmp_path / 'deploy/.state/identity'
+    before = identity.read_bytes()
+    assert identity.stat().st_mode & 0o077 == 0
+    config = tmp_path / 'deploy/.env'
+    config.write_text('PB_API_PORT=8077\nPB_WEB_PORT=8077\n')
+    cli('init', ok=False)
+    assert identity.read_bytes() == before
+    cli('start', ok=False)
+    assert ' up ' not in (tmp_path / 'calls').read_text()
+
+
+def test_bootstrap_retries_then_skips_and_backup_is_scoped(cli, tmp_path):
+    state = tmp_path / 'deploy/.state'
+    cli('backup', ok=False)
+    assert not list(state.glob('backup-*'))
+    cli('start', BOOT_EXIT='1', ok=False)
+    assert not (state / 'installed').exists()
+    cli('start')
+    cli('stop')
+    assert (tmp_path / 'calls').read_text().endswith(' down\n')
+    cli('start')
+    assert (tmp_path / 'calls').read_text().count(' run ') == 2
+    cli('backup')
+    backup = next(state.glob('backup-*'))
+    assert {p.name for p in backup.iterdir()} == {
+        '.env', 'advanced.env', 'identity', 'installed', 'postgres.dump', 'runtime.json',
+    }
+
+
+def test_unknown_upgrade_fails_closed(cli, tmp_path):
+    (tmp_path / 'deploy/.state/installed').write_text('0.8.0')
+    cli('upgrade', '--dry-run', ok=False)
+    cli('start', ok=False)
+    assert ' up ' not in (tmp_path / 'calls').read_text()
+
+
+def test_app_upgrade_previews_then_recreates_only_apps(cli, tmp_path):
+    state = tmp_path / 'deploy/.state'
+    installed = state / 'installed'
+    installed.write_text('0.9.3')
+    cli('upgrade', '--dry-run')
+    assert installed.read_text() == '0.9.3'
+    cli('upgrade', '--apply')
+    calls = (tmp_path / 'calls').read_text()
+    assert '--force-recreate api webui' in calls
+    assert 'pg_dump' not in calls and ' run ' not in calls
+    assert installed.read_text().strip() == '0.10.0'
+    assert (next(state.glob('pre-upgrade-*')) / 'installed').read_text() == '0.9.3'

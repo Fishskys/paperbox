@@ -18,6 +18,8 @@ __pycache__
 
 # 运行期数据与日志（默认数据目录 ./data/*，见 compose）
 data
+deploy
+backups
 logs
 
 # 开发/评测/文档（部署不必要）

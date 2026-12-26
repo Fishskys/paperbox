@@ -575,7 +575,7 @@ paperbox-webui 同步发布 0.5.0（论文库的「重建全库索引」按钮�
 ### Added
 
 - **向量维度不再写死，embedding 模型可更换**：
-  - 容器 `/info`、`/health` 上报**实测**输出宽度 —— 模型加载时用一条探针文本测一次并缓存，加载前报 `null`，不再是硬编码的 1024；`/embed` 行为不变。
+  - 容器 `/info`、`/health` 上报**实测**输出宽度 —— 模型加载时用一条探针文本测一次并缓存，加载前报 `null`，不再使用固定维度；`/embed` 行为不变。
   - **启动期三方对账**（`embedding_service.check_dimension_consistency`，lifespan 里、作业队列启动前）：
     容器实测维度 ↔ `EMBEDDING_DIMENSION` ↔ 活索引 `knn_vector` mapping。**只有"实测到"的不一致才拒绝启动**，
     错误信息直接写出修复路径；容器/索引不可达、模型未加载、索引不存在都只 WARN 放行（应用可以先于容器启动，

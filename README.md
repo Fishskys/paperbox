@@ -4,6 +4,21 @@
 
 paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与元数据能力，提供 REST API、可选 MCP 和独立启停的 WebUI。亮点：① 五种导入入口（URL/单文件/批量/目录/zip），自动解析、切块、向量化、建索引；② 混合检索：关键词与向量双路融合、交叉编码器精排，按论文聚合并附证据块；③ 元数据三层模型 + 标识符去重，可合并、修正与回滚；④ 可运维：导入进度、失败归因、三端对账与快照备份。
 
+## 2. 单机安装（新建独立论文库）
+
+使用带 `deploy/images.tar` 的同架构安装包，准备 Linux、Bash、Docker Compose v2 或 Podman + podman-compose。建议 16 GB 内存。无需宿主机 Python、Java 或 Node.js。**源码克隆不含镜像**，制作方式见[用户手册](UserManual.md#单机安装包)。
+
+```bash
+./paperbox init
+./paperbox start
+```
+
+访问 <http://127.0.0.1:8089>，API 在 `127.0.0.1:8077`。已有服务占用端口时，先改 `deploy/.env`。模型配置可以留空。安装后在「系统管理 → 系统配置」管理模型、检索、导入与运维参数，向量维度可自动检测。详见[用户手册](UserManual.md)。已有论文库按[升级指引](UPGRADING.md)维护。
+
+`./paperbox doctor` 检查运行状态，`./paperbox logs api` 查看日志，`./paperbox stop` 停止服务并保留数据卷。不要删除 `deploy/.state`，其中包含卷归属和访问凭证。
+
+## 3. 源码开发
+
 可选 WebUI 位于 `frontend/`，使用 React + TypeScript + Vite，独立于 Python API 运行：
 
 ```bash
@@ -19,22 +34,21 @@ Node.js 版本、页面范围与验证方式见 [WebUI](docs/architecture/13-web
 生产部署使用独立 Nginx 容器：在仓库根执行 `docker compose --profile webui up -d --build --force-recreate webui`，访问 `http://localhost:8089`。
 API 在宿主机运行时设置 `WEBUI_API_UPSTREAM=http://host.docker.internal:8077`；容器部署通过页面连接设置提供 API Key，不继承 Vite 的本机代理凭证。
 
-## 2. 快速开始
+### 源码启动
 
-推理服务使用独立的 `local-onnx/server` 镜像。启动前在 local-onnx 源码目录执行 `docker build -t local-onnx/server .`，或在 `infra/.env` 配置 `LOCAL_ONNX_IMAGE`。默认向量模型为 `intfloat/multilingual-e5-large`，精排为 `hindsight-ai/hs-rerank-1`。在[模型清单](infra/models.yaml)登记模型，用根 `.env` 的 `EMBEDDING_MODEL`、`EMBEDDING_DIMENSION`、`RERANK_MODEL` 选用，见[部署与换模](docs/architecture/04-embedding.md)。
+Paperbox 不预设模型或向量维度。根 `.env` 中的 `EMBEDDING_PROVIDERS` 和 `RERANK_PROVIDERS` 可分别添加多个提供商，通过 `EMBEDDING_PROVIDER`、`RERANK_PROVIDER` 按名称选用。列表默认空，精排单独启用。见[配置示例与换模](docs/architecture/04-embedding.md#提供商列表)。
 
 **时区**：全栈统一 `Asia/Shanghai`（2026-10-10 起）。应用在导入期执行
 `os.environ.setdefault("TZ", "Asia/Shanghai")` + `time.tzset()`；`infra/docker-compose.yml`
-的五个服务各带 `TZ`（Postgres 另带 `PGTZ`），`cp infra/.env.example infra/.env` 时即可见。
+的各服务各带 `TZ`（Postgres 另带 `PGTZ`），`cp infra/.env.example infra/.env` 时即可见。
 `timestamptz` 里存的是**绝对时刻**，改 `TZ` 只改渲染口径、不动数据；接口一律返回带偏移的
 ISO 串（UTC），浏览器自己转本地。要换成别的时区，改 `.env`/`infra/.env` 的 `TZ` 后
 重启应用与容器（`docker compose up -d`）。
 
 依赖 [Docker](https://docs.docker.com/engine/install/) 与 [uv](https://docs.astral.sh/uv/)。
-下面按仓库默认配置走，不需要改任何配置项。
 
 ```bash
-# 1) 依赖服务：PostgreSQL / OpenSearch / MinIO / Embedding
+# 1) 依赖服务：PostgreSQL / OpenSearch / MinIO
 git clone https://github.com/Fishskys/paperbox.git && cd paperbox
 cp infra/.env.example infra/.env
 cd infra && docker compose up -d && cd ..
@@ -42,14 +56,14 @@ cd infra && docker compose up -d && cd ..
 # 2) Python 环境（按 uv.lock 建 .venv 并装依赖）
 uv sync
 
-# 3) 应用配置（模板值即为默认值，直接复制）
+# 3) 应用配置
 cp .env.example .env
 
 # 4) 建表结构与检索索引（幂等，可重复执行）
 uv run alembic upgrade head
 uv run python scripts/create_index.py
 
-# 5) 启动 API（默认 0.0.0.0:8077；读接口默认免鉴权、可配置，写接口要 Bearer）
+# 5) 启动 API（AUTH_ENABLED=false 时读写均免鉴权，只在可信环境使用）
 uv run uvicorn app.main:app --host 0.0.0.0 --port 8077
 ```
 
@@ -110,7 +124,7 @@ bearer_token_env_var = "PAPERBOX_MCP_TOKEN"
 
 具体部署（服务器形态、数据目录、备份迁移）与全部配置项、接口参数、使用示例，参考[用户手册](UserManual.md)。
 
-## 3. 项目架构
+## 4. 项目架构
 
 ```
 调用方（Hermes / codex / 其他程序）
@@ -123,7 +137,7 @@ bearer_token_env_var = "PAPERBOX_MCP_TOKEN"
       ├─ 检索：双路召回 → 融合 → 折叠 → 精排 → 证据聚合
       └─ MCP 端点：10 个工具（读 6 + 写 4）直调同一套 service 层
       ▼
-PostgreSQL（元数据）  MinIO（PDF 原件与解析产物）  OpenSearch（全文 + 向量）  Embedding 容器（向量与精排推理）
+PostgreSQL（元数据）  MinIO（PDF 原件与解析产物）  OpenSearch（全文 + 向量）  外部向量与精排接口
 ```
 
 MCP 端点与 REST **同进程、共用配置/鉴权/日志**：检索与读正文走的是同一份实现，所以同一查询在两条路径上的 `total` 与排序逐位相同。契约见
@@ -135,22 +149,22 @@ MCP 端点与 REST **同进程、共用配置/鉴权/日志**：检索与读正�
 | 解析 | PDF → 结构化 markdown（页码 / 章节 / 表格） | 远端 **docling-serve**（主）与内置 **pymupdf**（降级）双后端，产物缓存到 MinIO 可重放 |
 | 图片 | figure 图号、图注、预览与原生区域 PDF | **PDFFigures2 + PyMuPDF**，后台显式提取，自动结果需要复核；[部署与接口](docs/architecture/12-paper-figures.md) |
 | 切块 | 切成约 400 token 的块，带页码与章节标题 | 定长与「语义低谷」两种策略（`app/parsing/chunking.py`） |
-| 向量化 | 文本 → 512 维向量 | 共享推理服务 local-embed（`EmbeddingGemma-2`，OpenAI 兼容 `:8091`），单队列限批；精排亦走同一服务（mmarco cross-encoder） |
-| 精排 | 查询-候选交叉编码重排 | 同一 local-embed 服务内的交叉编码器（可换任意 ONNX 模型，现用 mmarco int8 多语言档） |
+| 向量化 | 文本编码 | 外部 `POST /v1/embeddings`，维度与索引一致 |
+| 精排 | 查询与候选重排 | 可选的外部 `POST /v1/rerank` |
 | 索引 | 块级文档进检索库（全文 + 向量） | OpenSearch，CJK bigram 分词 + kNN；别名切换做迁移 |
 | 检索 | 双路召回 → 融合 → 按论文折叠 → 精排 → 聚合证据 | **引擎侧 RRF(k=60) + collapse**（默认，`app/search/native.py`）；可切回应用侧双路融合 + 聚合（`app/search/hybrid.py`） |
 | 元数据 | 论文 / 来源记录 / 字段级账本三层模型，标识符去重 | PostgreSQL + SQLAlchemy + Alembic 迁移 |
 | 给 agent 的接口 | 把检索 / 读正文 / 导入维护暴露为 **10 个 MCP 工具**（读 6 + 写 4），带页码与章节引用、统一信封、结构化审计 | `app/mcp/`（传输 / 鉴权 / 审计 + 工具定义），工具直调 service 层；默认关闭，写工具再单独受开关约束 |
 | 服务与运维 | REST API、检索日志、一致性对账、健康检查、快照 | FastAPI + `scripts/` 下的运维脚本 |
 
-## 4. 目录结构
+## 5. 目录结构
 
 ```
 paperbox/
 ├─ app/           应用代码：api（路由）· services（业务）· search（检索）· parsing（解析与切块）
 │                · workers（进程内队列与流水线）· db（模型）· schemas（契约）· core（配置与日志）
 │                · mcp（MCP 端点与工具）· eval（指标）
-├─ infra/         依赖服务的 docker compose（PostgreSQL / OpenSearch / MinIO / Embedding）+ docling 镜像
+├─ infra/         依赖服务的 docker compose（PostgreSQL / OpenSearch / MinIO）+ docling 镜像
 ├─ migrations/    Alembic 数据库迁移
 ├─ scripts/       运维与验收脚本（建索引 / 批量导入 / 评测 / 对账 / 快照 / 健康检查 / 真机验收）
 ├─ tests/         单元测试（不连真机依赖）
@@ -162,7 +176,7 @@ paperbox/
 └─ .env.example   应用配置模板（依赖服务的模板是 infra/.env.example，两份都要复制）
 ```
 
-## 5. 能力一览
+## 6. 能力一览
 
 > **给 agent 用**：paperbox 也能作为 **MCP 服务**被 codex / Claude Code / Hermes 等直接调用
 > （检索 + 读正文 + 导入/维护，默认关闭，需配 `MCP_ENABLED` 与白名单）。接入片段与排障见
@@ -210,7 +224,7 @@ paperbox/
 | 元数据 | POST | `/api/metadata/sources/{source_id}/attach` | 把来源记录挂到指定论文 |
 | **agent** | **POST** | **`/mcp`** | **MCP Streamable HTTP 端点**（10 个工具；默认关闭，需 `MCP_ENABLED` + Host 白名单；**不在 `/docs` 里**，见架构文档 11） |
 
-## 6. 声明
+## 7. 声明
 
 本项目基于 [MIT License](LICENSE) 开源，版权归 Fishskys 所有；当前版本 **0.10.0**，变更历史见 [CHANGELOG.md](CHANGELOG.md)。
 

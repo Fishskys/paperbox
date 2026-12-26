@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/deploy"
+version=0.10.0
+die() { echo "$*" >&2; exit 1; }
+random_hex() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
+backup_settings() {
+  dc exec -T api sh -ec 'if test -f /srv/data/settings/runtime.json; then cat /srv/data/settings/runtime.json; else echo "{\"revision\":\"initial\",\"values\":{}}"; fi' > "$1/runtime.json"
+}
+case ${1:-help} in
+  help|-h|--help)
+    echo 'paperbox init | start | stop | restart | status | logs [service] | doctor | config check | backup | upgrade --dry-run|--apply'
+    exit ;;
+  init)
+    mkdir -p .state
+    [[ -e .env ]] || cp .env.example .env
+    [[ -e advanced.env ]] || cp advanced.env.example advanced.env
+    if [[ ! -e .state/identity ]]; then
+      [[ ! -e .state/installed ]] || die 'Restore deploy/.state/identity from backup first.'
+      id=$(random_hex)
+      (set -C; printf 'pb%s\n%s\n%s\n' "${id:0:12}" "$(random_hex)" "$(random_hex)" > .state/identity)
+    fi ;;
+esac
+[[ -s .state/identity && -f .env && -f advanced.env ]] || die 'Run ./paperbox init first.'
+{
+  read -r project
+  read -r PB_DB_PASSWORD
+  read -r PB_OBJECT_PASSWORD
+} < .state/identity || die 'Incomplete installation identity.'
+[[ $project =~ ^pb[a-f0-9]{12}$ && $PB_DB_PASSWORD =~ ^[a-f0-9]{48}$ && $PB_OBJECT_PASSWORD =~ ^[a-f0-9]{48}$ ]] || die 'Bad installation identity.'
+export PB_DB_PASSWORD PB_OBJECT_PASSWORD
+if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
+  engine=docker; compose=(docker compose)
+elif command -v podman-compose >/dev/null; then
+  engine=podman; compose=(podman-compose)
+else
+  die 'Install Docker with Compose v2 or Podman with podman-compose.'
+fi
+dc() { "${compose[@]}" -p "$project" -f compose.yaml "$@"; }
+port() {
+  local value
+  value=$(sed -n "s/^$1=//p" .env)
+  [[ $value =~ ^[1-9][0-9]{0,4}$ && $value -le 65535 ]] || die "Invalid $1 in deploy/.env"
+  echo "$value"
+}
+check() {
+  PB_WEB_PORT=$(port PB_WEB_PORT)
+  PB_API_PORT=$(port PB_API_PORT)
+  [[ $PB_WEB_PORT != "$PB_API_PORT" ]] || die 'API and WebUI ports must differ.'
+  export PB_WEB_PORT PB_API_PORT
+  dc config >/dev/null
+  echo "Configuration OK ($engine, $project)"
+}
+doctor() {
+  dc exec -T api .venv/bin/python scripts/healthcheck.py || return 1
+  dc exec -T webui wget -q -O /dev/null http://127.0.0.1/health
+}
+wait_ready() {
+  for ((i=0; i<30; i++)); do
+    if doctor >/dev/null 2>&1; then
+      echo "Paperbox ready: http://127.0.0.1:$PB_WEB_PORT"
+      return
+    fi
+    sleep 3
+  done
+  doctor
+}
+load_images() {
+  if [[ -f images.tar ]] && ! cmp -s images.sha256 .state/loaded; then
+    sha256sum -c images.sha256
+    "$engine" load -i images.tar
+    cp images.sha256 .state/loaded
+  fi
+}
+start() {
+  check
+  load_images
+  dc up -d postgres minio opensearch
+  if [[ ! -e .state/installed ]]; then
+    dc run --rm --no-deps -T api .venv/bin/python - < bootstrap.py
+    echo "$version" > .state/installed
+  fi
+  dc up -d api webui
+  wait_ready
+}
+case $1 in
+  init) check; echo 'Run ./paperbox start' ;;
+  config) [[ ${2:-} == check ]] || die 'Expected config check'; check ;;
+  start)
+    [[ ! -f .state/installed || $(<.state/installed) == "$version" ]] || die 'Version changed. Run ./paperbox upgrade --dry-run before upgrading.'
+    start ;;
+  stop) dc down ;;
+  restart) check; dc restart; wait_ready ;;
+  status) dc ps ;;
+  logs) shift; dc logs --tail 100 "$@" ;;
+  doctor) doctor ;;
+  backup)
+    [[ -s .state/installed ]] || die 'Not installed yet.'
+    dest=$(mktemp -d .state/incomplete-XXXXXXXX)
+    backup_settings "$dest"
+    cp .env advanced.env .state/identity .state/installed "$dest/"
+    dc exec -T postgres pg_dump -U postgres -Fc paperbox > "$dest/postgres.dump"
+    dc exec -T postgres pg_restore -l < "$dest/postgres.dump" >/dev/null
+    ready=.state/backup-${dest##*-}
+    mv "$dest" "$ready"
+    echo "Config and database only: deploy/$ready (no PDFs or indexes)" ;;
+  upgrade)
+    [[ -s .state/installed ]] || die 'Not installed yet.'
+    old=$(<.state/installed)
+    echo "$old -> $version"
+    case "$old:$version" in
+      0.9.3:0.10.0) echo 'API/WebUI only. Keep previous images and config. No schema, PDF or index migration.' ;;
+      "$version:$version") echo 'No version change.' ;;
+      *) die 'Unknown migration. Review UPGRADING.md.' ;;
+    esac
+    [[ ${2:-} != --dry-run ]] || exit 0
+    [[ ${2:-} == --apply ]] || die 'Use --dry-run or --apply after draining active jobs.'
+    [[ $old != "$version" ]] || exit 0
+    check
+    load_images
+    dest=$(mktemp -d .state/pre-upgrade-XXXXXXXX)
+    backup_settings "$dest"
+    cp .env advanced.env .state/identity .state/installed "$dest/"
+    echo "Configuration backup: deploy/$dest"
+    dc up -d --no-deps --force-recreate api webui
+    wait_ready
+    echo "$version" > .state/installed ;;
+  *) die 'Unknown command. Run ./paperbox help.' ;;
+esac

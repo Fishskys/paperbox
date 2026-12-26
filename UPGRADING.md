@@ -1,5 +1,11 @@
 # 升级指引
 
+模型配置可以留空。已接入外部服务的部署请保留自己的地址、模型、维度和凭证；项目不提供回退值。单机安装使用 `deploy/advanced.env`（见[接口模板](deploy/advanced.env.example)），源码部署使用根 `.env`。更换向量模型即使维度不变也需要整库重嵌。
+
+## 单机安装包
+
+仅适用于已有 `deploy/.state/installed` 的独立安装，不接管源码部署。保留旧安装包、配置和 `.state`，更新安装包的程序文件，执行 `./paperbox upgrade --dry-run`。仅当明确支持该版本组合且已结束导入和维护任务时，执行 `./paperbox upgrade --apply`。当前仅允许 `0.9.3` 到 `0.10.0` 的应用升级，自动备份配置、重建 API 和 WebUI 并检查服务；不迁移存储。失败时保留原版本记录，恢复旧程序文件和镜像后用 `stop`、`start` 重新启动。其他部署按以下章节处理。
+
 ## 0.9.3 → 0.10.0
 
 新版 WebUI 兼容 `0.9.3` API，无需迁移数据库或重建索引。从更早版本升级仍须完成下文对应迁移。
@@ -90,7 +96,7 @@ PyMuPDF 的发布许可为 AGPL 或商业许可，部署分发应采用适用的
 docker exec paperbox-postgres sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > backup-$(date +%F).sql
 
 # 2) 停服（迁移期间别让旧代码碰新 schema）
-#    停掉 uvicorn / 应用容器即可，依赖容器（pg/opensearch/minio/embedding）不用停
+#    停掉 uvicorn / 应用容器即可，依赖容器（pg/opensearch/minio）不用停
 
 # 3) 换新代码，装依赖，迁移
 uv sync
