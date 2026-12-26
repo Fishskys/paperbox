@@ -854,7 +854,7 @@ upsert 成 `source=env` 的 admin 行；也可以直接用 `uv run python script
 在新目录解压后执行 `./paperbox init` 和 `./paperbox start`。首次启动校验并载入镜像、启动三个存储依赖，等待数据库和检索服务就绪，执行迁移、创建索引和检索管道，随后启动 API 和 WebUI。初始化失败可修复原因后重新 `start`。已初始化的库跳过建表建索引。默认只发布两个回环端口，鉴权沿用应用默认策略。
 
 - `deploy/.env` 只需关注 `PB_WEB_PORT`、`PB_API_PORT`、`PB_TZ`；镜像可按模板覆盖。`deploy/advanced.env` 可填应用配置，容器内部地址与存储凭证由编排管理。变更后用 `stop`、`start` 重建容器。
-- `./paperbox config check` 检查端口格式和编排；`status`、`logs [服务名]`、`doctor`、`restart` 用于日常维护。接口可在系统配置中接入，也可用 `deploy/advanced.env` 提供部署值。
+- `./paperbox config check` 检查主机、端口、编排及 API 镜像内的应用设置；`config apply` 在任务结束后重建 API 和 WebUI 以应用环境变量。`restart` 仅重启已有容器。`version`、`status`、`logs [服务名]` 和 `doctor` 用于日常维护。
 - 每套安装使用独立的命名卷 `database`、`objects`、`search`。保留 `deploy/.state` 和原容器引擎，不要将安装目录连同身份文件复制为第二套实例。
 - `./paperbox backup` 生成包含凭证、配置与 PostgreSQL 自定义格式转储的私有目录，并检查归档目录。它不包含 PDF、索引或模型，不能代替完整灾备。原件需独立备份。
 - `./paperbox upgrade --dry-run` 仅按本地安装记录和当前脚本版本预览，不检查远端或执行更新。`--apply` 仅允许[升级指引](UPGRADING.md)中明确支持的单机版本组合。

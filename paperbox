@@ -2,7 +2,9 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/deploy"
-version=0.10.0
+version=$(<VERSION)
+stage=initialization
+trap 'echo "Paperbox: $stage failed. Check ./paperbox status and ./paperbox logs [service]." >&2' ERR
 die() { echo "$*" >&2; exit 1; }
 random_hex() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
 backup_settings() {
@@ -10,8 +12,9 @@ backup_settings() {
 }
 case ${1:-help} in
   help|-h|--help)
-    echo 'paperbox init | start | stop | restart | status | logs [service] | doctor | config check | backup | upgrade --dry-run|--apply'
+    echo 'paperbox init | start | stop | restart | status | logs [service] | doctor | config check|apply | backup | upgrade --dry-run|--apply'
     exit ;;
+  version) echo "package $version; installed $(cat .state/installed 2>/dev/null || echo none)"; exit ;;
   init)
     mkdir -p .state
     [[ -e .env ]] || cp .env.example .env
@@ -45,18 +48,41 @@ port() {
   echo "$value"
 }
 check() {
+  stage='host preflight'
+  "$engine" info >/dev/null || die "Cannot access $engine. Check daemon and user permissions."
+  [[ -w .state ]] || die 'deploy/.state is not writable.'
+  [[ $(uname -m) =~ ^(x86_64|aarch64)$ ]] || die 'Unsupported CPU architecture.'
+  [[ ! -e platform || $(<platform) == "$(uname -m)" ]] || die 'Wrong offline package architecture.'
+  [[ $(< /proc/sys/vm/max_map_count) -ge 262144 ]] || die 'OpenSearch needs vm.max_map_count >= 262144.'
+  awk '/MemTotal:/ {exit ($2 < 8388608)}' /proc/meminfo || echo 'Warning: under 8 GiB RAM.' >&2
+  [[ $(df -Pk . | awk 'END{print $4}') -gt 1048576 ]] || die 'Less than 1 GiB free in installation filesystem.'
+  stage='compose validation'
   PB_WEB_PORT=$(port PB_WEB_PORT)
   PB_API_PORT=$(port PB_API_PORT)
   [[ $PB_WEB_PORT != "$PB_API_PORT" ]] || die 'API and WebUI ports must differ.'
   export PB_WEB_PORT PB_API_PORT
   dc config >/dev/null
-  echo "Configuration OK ($engine, $project)"
+  for service in api webui; do
+    local number=$PB_API_PORT
+    [[ $service == api ]] || number=$PB_WEB_PORT
+    if awk -v port="$(printf '%04X' "$number")" '$4=="0A" && $2 ~ ":"port"$" {found=1} END{exit !found}' /proc/net/tcp /proc/net/tcp6; then
+      local internal=8077
+      [[ $service == api ]] || internal=80
+      dc port "$service" "$internal" 2>/dev/null | grep -q ":$number$" || die "Port $number already used. Edit deploy/.env."
+    fi
+  done
+  echo "Host and Compose OK ($engine, $project)"
+}
+validate() {
+  stage='application configuration (advanced.env and runtime.json)'
+  dc run --rm --no-deps -T api .venv/bin/python - < validate.py
 }
 doctor() {
   dc exec -T api .venv/bin/python scripts/healthcheck.py || return 1
   dc exec -T webui wget -q -O /dev/null http://127.0.0.1/health
 }
 wait_ready() {
+  stage='API and WebUI readiness'
   for ((i=0; i<30; i++)); do
     if doctor >/dev/null 2>&1; then
       echo "Paperbox ready: http://127.0.0.1:$PB_WEB_PORT"
@@ -76,23 +102,35 @@ load_images() {
 start() {
   check
   load_images
+  validate
+  stage='storage startup'
   dc up -d postgres minio opensearch
   if [[ ! -e .state/installed ]]; then
+    stage='database and search initialization'
     dc run --rm --no-deps -T api .venv/bin/python - < bootstrap.py
-    echo "$version" > .state/installed
   fi
+  stage='application startup'
   dc up -d api webui
   wait_ready
+  echo "$version" > .state/installed
 }
 case $1 in
   init) check; echo 'Run ./paperbox start' ;;
-  config) [[ ${2:-} == check ]] || die 'Expected config check'; check ;;
+  config)
+    [[ ${2:-} == check || ${2:-} == apply ]] || die 'Expected config check or apply'
+    check; load_images; validate
+    if [[ $2 == apply ]]; then
+      [[ -s .state/installed && $(<.state/installed) == "$version" ]] || die 'Start or upgrade first.'
+      stage='applying configuration'
+      dc up -d --no-deps --force-recreate api webui
+      wait_ready
+    fi ;;
   start)
     [[ ! -f .state/installed || $(<.state/installed) == "$version" ]] || die 'Version changed. Run ./paperbox upgrade --dry-run before upgrading.'
     start ;;
   stop) dc down ;;
   restart) check; dc restart; wait_ready ;;
-  status) dc ps ;;
+  status) echo "Package $version; installed $(cat .state/installed 2>/dev/null || echo none); $engine; $project"; dc ps ;;
   logs) shift; dc logs --tail 100 "$@" ;;
   doctor) doctor ;;
   backup)

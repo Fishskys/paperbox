@@ -27,13 +27,15 @@ def test_storage_wait_checks_status_without_string_timeout(monkeypatch):
 def cli(tmp_path):
     deploy = tmp_path / 'deploy'
     deploy.mkdir()
-    for name in ('.env.example', 'advanced.env.example', 'compose.yaml', 'bootstrap.py'):
+    for name in ('.env.example', 'advanced.env.example', 'compose.yaml', 'bootstrap.py', 'validate.py', 'VERSION'):
         shutil.copy(ROOT / 'deploy' / name, deploy)
     shutil.copy(ROOT / 'paperbox', tmp_path)
     docker = tmp_path / 'docker'
     docker.write_text('''#!/bin/bash
 echo "$*" >> ../calls
 case "$*" in
+  *' port api '*) echo 127.0.0.1:8077 ;;
+  *' port webui '*) echo 127.0.0.1:8089 ;;
   *' run '*) exit "${BOOT_EXIT:-0}" ;;
   *pg_dump*) echo database ;;
   *pg_restore*) grep -q database ;;
@@ -89,7 +91,7 @@ def test_bootstrap_retries_then_skips_and_backup_is_scoped(cli, tmp_path):
     cli('stop')
     assert (tmp_path / 'calls').read_text().endswith(' down\n')
     cli('start')
-    assert (tmp_path / 'calls').read_text().count(' run ') == 2
+    assert (tmp_path / 'calls').read_text().count(' run ') == 4
     cli('backup')
     backup = next(state.glob('backup-*'))
     assert {p.name for p in backup.iterdir()} == {
@@ -102,6 +104,15 @@ def test_unknown_upgrade_fails_closed(cli, tmp_path):
     cli('upgrade', '--dry-run', ok=False)
     cli('start', ok=False)
     assert ' up ' not in (tmp_path / 'calls').read_text()
+
+
+def test_config_apply_checks_before_recreate(cli, tmp_path):
+    cli('start')
+    cli('config', 'apply', BOOT_EXIT='1', ok=False)
+    calls = tmp_path / 'calls'
+    assert '--force-recreate' not in calls.read_text()
+    cli('config', 'apply')
+    assert '--no-deps --force-recreate api webui' in calls.read_text()
 
 
 def test_app_upgrade_previews_then_recreates_only_apps(cli, tmp_path):

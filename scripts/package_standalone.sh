@@ -7,7 +7,7 @@ out=$(cd "$out" && pwd)
 cd "$(dirname "$0")/.."
 mkdir "$out/deploy"
 cp paperbox README.md UserManual.md UPGRADING.md LICENSE "$out/"
-cp deploy/{.env.example,advanced.env.example,compose.yaml,bootstrap.py} "$out/deploy/"
+cp deploy/{.env.example,advanced.env.example,compose.yaml,bootstrap.py,validate.py,VERSION} "$out/deploy/"
 cd "$out/deploy"
 images=(localhost/paperbox/api:0.10.0 localhost/paperbox/webui:0.10.0
         docker.io/library/postgres:15.2-alpine
