@@ -95,7 +95,7 @@ def test_bootstrap_retries_then_skips_and_backup_is_scoped(cli, tmp_path):
     cli('backup')
     backup = next(state.glob('backup-*'))
     assert {p.name for p in backup.iterdir()} == {
-        '.env', 'advanced.env', 'identity', 'installed', 'postgres.dump', 'runtime.json',
+        '.env', 'advanced.env', 'identity', 'installed', 'postgres.dump', 'runtime.json', 'SHA256SUMS',
     }
 
 
@@ -127,3 +127,18 @@ def test_app_upgrade_previews_then_recreates_only_apps(cli, tmp_path):
     assert 'pg_dump' not in calls and ' run ' not in calls
     assert installed.read_text().strip() == '0.10.0'
     assert (next(state.glob('pre-upgrade-*')) / 'installed').read_text() == '0.9.3'
+    cli('rollback', '--apply')
+    assert installed.read_text().strip() == '0.9.3'
+
+
+def test_restore_and_purge_guards(cli, tmp_path):
+    cli('start')
+    cli('backup')
+    backup = next((tmp_path / 'deploy/.state').glob('backup-*'))
+    cli('restore', backup.name, ok=False)
+    cli('uninstall', '--purge', 'wrong', ok=False)
+    (backup / 'advanced.env').write_text('tampered')
+    cli('restore', backup.name, '--apply', ok=False)
+    assert 'stop webui api' not in (tmp_path / 'calls').read_text()
+    cli('uninstall')
+    assert 'down -v' not in (tmp_path / 'calls').read_text()

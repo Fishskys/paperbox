@@ -12,7 +12,7 @@ backup_settings() {
 }
 case ${1:-help} in
   help|-h|--help)
-    echo 'paperbox init [--local-onnx] | pull | version | start | stop | restart | status | logs [service] | doctor | config check|apply | backup | upgrade --dry-run|--apply'
+    echo 'paperbox init [--local-onnx] | pull | version | start | stop | restart | status | logs [service] | doctor | config check|apply | backup | restore BACKUP --apply | upgrade --dry-run|--apply | rollback --apply | uninstall [--purge PROJECT]'
     exit ;;
   version) echo "package $version; installed $(cat .state/installed 2>/dev/null || echo none)"; exit ;;
   init)
@@ -120,7 +120,7 @@ load_images() {
     "$engine" load -i images.tar
     cp images.sha256 .state/loaded
   fi
-  if [[ ! -f images.tar && ! -e .state/pulled ]] && ! "$engine" image inspect "localhost/paperbox/api:$version" "localhost/paperbox/webui:$version" >/dev/null 2>&1; then
+  if [[ ! -f images.tar ]] && ! "$engine" image inspect "localhost/paperbox/api:$version" "localhost/paperbox/webui:$version" >/dev/null 2>&1; then
     pull
   fi
 }
@@ -132,7 +132,24 @@ pull() {
     "$engine" tag "$remote" "localhost/paperbox/$name:$version"
   done
   dc pull postgres minio opensearch
-  echo "$version" > .state/pulled
+}
+restore_settings() {
+  dc run --rm --no-deps -T api sh -ec 'umask 077; cd /srv/data/settings; cat > runtime.tmp; mv runtime.tmp runtime.json' < "$1/runtime.json"
+}
+rollback() {
+  local dir
+  [[ -s .state/rollback ]] || die 'No rollback snapshot.'
+  dir=$(<.state/rollback)
+  [[ $dir =~ ^\.state/pre-upgrade-[a-zA-Z0-9]+$ ]] && cmp -s "$dir/identity" .state/identity || die 'Wrong snapshot.'
+  cp "$dir/.env" "$dir/advanced.env" .
+  restore_settings "$dir"
+  export PB_API_IMAGE="$(<"$dir/api.image")" PB_WEB_IMAGE="$(<"$dir/webui.image")"
+  check
+  dc up -d --no-deps --force-recreate api webui
+  wait_ready
+  cp "$dir/installed" .state/installed
+  mv .state/rollback "$dir/rolled-back"
+  echo 'Rollback complete. Restore the matching program bundle before restarting.'
 }
 start() {
   check
@@ -180,9 +197,34 @@ case $1 in
     cp .env advanced.env .state/identity .state/installed "$dest/"
     dc exec -T postgres pg_dump -U postgres -Fc paperbox > "$dest/postgres.dump"
     dc exec -T postgres pg_restore -l < "$dest/postgres.dump" >/dev/null
+    (cd "$dest" && sha256sum .env advanced.env identity installed runtime.json postgres.dump > SHA256SUMS)
     ready=.state/backup-${dest##*-}
     mv "$dest" "$ready"
     echo "Config and database only: deploy/$ready (no PDFs or indexes)" ;;
+  restore)
+    [[ ${2:-} =~ ^backup-[a-zA-Z0-9]+$ && ${3:-} == --apply ]] || die 'Use restore backup-ID --apply after draining all jobs.'
+    dir=.state/$2
+    cmp -s "$dir/identity" .state/identity && cmp -s "$dir/installed" .state/installed && [[ $(<.state/installed) == "$version" ]] || die 'Backup installation or version mismatch.'
+    (cd "$dir" && sha256sum -c SHA256SUMS)
+    stage='checking restore archive'
+    dc exec -T postgres pg_restore -l < "$dir/postgres.dump" >/dev/null
+    ../paperbox backup
+    dc stop webui api
+    stage='restoring same-installation database and configuration'
+    dc exec -T postgres pg_restore --clean --if-exists --single-transaction -U postgres -d paperbox < "$dir/postgres.dump"
+    cp "$dir/.env" "$dir/advanced.env" .
+    restore_settings "$dir"
+    ../paperbox config apply
+    echo 'Check index and object consistency before accepting writes.' ;;
+  uninstall)
+    if [[ $# == 1 ]]; then dc down; echo 'Data volumes and configuration retained.'
+    else
+      [[ ${2:-} == --purge && ${3:-} == "$project" ]] || die 'Permanent deletion requires --purge PROJECT from status.'
+      dc down -v
+      if [[ -e .state/installed ]]; then mv .state/installed .state/purged; fi
+      echo 'Volumes removed. Private files and backups retained in deploy/.'
+    fi ;;
+  rollback) [[ ${2:-} == --apply ]] || die 'Use rollback --apply after draining all jobs.'; rollback ;;
   upgrade)
     [[ -s .state/installed ]] || die 'Not installed yet.'
     old=$(<.state/installed)
@@ -201,8 +243,18 @@ case $1 in
     backup_settings "$dest"
     cp .env advanced.env .state/identity .state/installed "$dest/"
     echo "Configuration backup: deploy/$dest"
-    dc up -d --no-deps --force-recreate api webui
-    wait_ready
+    for service in api webui; do
+      id=$(dc ps -q "$service")
+      image=$("$engine" inspect --format '{{.Image}}' "$id")
+      tag="localhost/paperbox/$project-$service:rollback-$old"
+      "$engine" tag "$image" "$tag"
+      echo "$tag" > "$dest/$service.image"
+    done
+    echo "$dest" > .state/rollback
+    if ! dc up -d --no-deps --force-recreate api webui || ! wait_ready; then
+      rollback
+      die 'Upgrade failed; restored previous images.'
+    fi
     echo "$version" > .state/installed ;;
   *) die 'Unknown command. Run ./paperbox help.' ;;
 esac

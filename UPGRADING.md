@@ -248,3 +248,8 @@ uv run python scripts/create_index.py --index paper_chunks_v3 --migrate-from pap
 - **代码/schema**：迁移不可逆（尤其 `8b4f0c2d6a17` 删了 `revoked_at`），回滚靠 `0)` 的备份
   还原数据库 + 换回旧代码。
 - **索引**：`create_index.py` 切别名时**旧索引默认保留**，把别名切回旧索引即可回滚。
+## 独立安装的恢复边界
+
+应用升级前保留旧程序包并排空任务。升级会记录运行镜像和配置，启动检查失败自动回退；手工执行 `./paperbox rollback --apply` 可恢复上一次应用升级前的镜像及设置。回退后换回对应版本的程序包再启停。该路径不跨数据库迁移。
+
+`./paperbox restore backup-ID --apply` 只接受本实例同版本的可信备份，校验后先备份现状，再停应用并在单事务中恢复 PostgreSQL 和恢复配置。它不恢复 PDF 或索引，恢复后须检查三端一致性。`./paperbox uninstall` 仅移除容器和网络；`./paperbox uninstall --purge PROJECT` 将永久删除该实例的卷，包括论文原件。实例名见 `status`。两者均保留本地配置与备份。
