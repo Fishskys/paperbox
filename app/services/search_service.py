@@ -363,10 +363,7 @@ def search_papers(
     """
     from app.search.hybrid import ALIAS, count_papers, search_chunks
 
-    # Embed the query once per request (review 2026-10-05, P2-7): the search
-    # and the paper-count courtesy query used to embed it separately, and the
-    # embedding container serializes inference behind one FIFO -- every saved
-    # call is latency off the p50/p95.
+    # Share one embedding request between search and paper counting.
     query_vector = None
     if str(mode).strip().lower() in ("semantic", "hybrid"):
         from app.services.embedding_service import EmbeddingError, embed_text

@@ -323,7 +323,7 @@
 | `INGEST_ARCHIVE_TMP_DIR` / `INGEST_ARCHIVE_TTL_HOURS` | `""`（系统 temp）/ `24` | 解包位置与保留时长（GC 用） | `config.py` |
 | `INGEST_GC_INTERVAL_S` | `300` | housekeeping 间隔（首轮启动即跑） | `config.py` |
 | `INGEST_CONCURRENCY` | `2` | 并行流水线数（队列 worker 数，`/api/jobs/queue` 的 `concurrency`） | `config.py` |
-| `OPENSEARCH_URL` / `MINIO_BUCKET` / `EMBEDDING_URL` / `DOCLING_URL` | `http://localhost:9200` / `paperbox` / `http://localhost:8090` / `""` | `/health` 探针目标：embedding 与 docling 各探自己的 `GET /health`（docling 要求 **200**，未配置 `DOCLING_URL` 时该项为 `disabled`） | `config.py`, ,；`health.py` |
+| `OPENSEARCH_URL` / `MINIO_BUCKET` / `EMBEDDING_URL` / `DOCLING_URL` | `http://localhost:9200` / `paperbox` / 空 / `""` | `/health` 探针目标：embedding 与 docling 各探自己的 `GET /health`（docling 要求 **200**，未配置 `DOCLING_URL` 时该项为 `disabled`） | `config.py`, ,；`health.py` |
 | `SEARCH_LOG_ENABLED` / `SEARCH_LOG_RESULTS_LIMIT` | `True` / `20` | `POST /api/search` 写日志开关与结果条数上限 | `config.py` |
 | `RERANK_ENABLED` / `RERANK_TIMEOUT` | `True` / `10.0` | 响应 `rerank` 块与两阶段检索 | `config.py`；`app/services/search_pipeline.py` |
 | `QUERY_REWRITE_ENABLED` + `_URL`/`_MODEL`/`_API_KEY` | `False` / `""` | 改写开关；开启时三者必填否则启动即报错 | `config.py`|
@@ -368,3 +368,9 @@
 11. **MCP 只在 Hermes 与 codex 上做过真机验收**：Claude Code（本机未安装）与自研 harness 的片段**未验证**。URL 下载的传输层固定已校验 IP，并保留原始 TLS 主机身份；详见 [URL 安全闸](11-mcp-agent-interface.md#6-入站-url-的安全闸ssrf)。
 9. **文档漂移（以代码为准）**：`docs/architecture/MVP-SPEC.md` [#2](MVP-SPEC.md#2-api-一览实测-openapijson)未列 `POST /api/jobs/{job_id}/retry` 与 `GET /api/search-logs`；`README.md` 第 3.4 节 的导入示例含无效的 `-F source_type=…`（README 已精简，原 第 3.4 节 示例移除）且响应示例字段名写作 `total_records`（同上），代码实际返回 `total`（`app/schemas/metadata.py`、`app/services/metadata_import.py`）；[MVP-SPEC.md](MVP-SPEC.md) 提示该文件部分表述已过期。
 10. **鉴权测试覆盖不全**：路由表（谁有门谁没门）与 401/403 语义已由 `tests/test_public_reads.py`、`tests/test_auth_rest.py` 钉住；仍缺「`Authorization` 头存在但 scheme 非 Bearer 时**不回退** `X-API-Key`」与 `AuthContextMiddleware` 数据库探测失败路径的用例。
+
+## 系统配置（admin）
+
+- `GET /api/settings` 返回 `revision` 与 `fields`，各项提供键名、分类 `group`、分区 `section`、控件类型、选项、保存值、覆盖及重启状态。提供商列表的 `deployment` 单独展示部署连接的模型、地址与可选维度；没有完整连接或地址含凭证、查询或片段时为 `null`。不返回密钥。
+- `PATCH /api/settings` 提交 `{revision, changes, reset}`；`changes` 是小写字段名到新值的映射，`reset` 为取消覆盖的键名列表。整批校验后原子写入，返回更新后的视图。版本冲突返回 409，非法配置返回 422，写入失败返回 503。提供商列表整组替换，同名同地址省略 `api_key` 时保留密钥，空串清除。
+- `POST /api/settings/embedding/dimension` 接收 `name`、`url`、`model` 和可选 `api_key`，按向量接口发送一条固定短文本，返回 `{dimension}`。不会保存或激活连接。参数错误返回 422，探测失败返回 502。

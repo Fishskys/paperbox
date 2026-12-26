@@ -38,7 +38,7 @@ COPY scripts /srv/scripts
 EXPOSE 8077
 
 # 应用以非 root 运行；数据全部在外部服务里，容器无状态
-RUN useradd --create-home --uid 10001 paperbox && chown -R paperbox:paperbox /srv
+RUN useradd --create-home --uid 10001 paperbox && mkdir -p /srv/data/settings && chown -R paperbox:paperbox /srv
 USER paperbox
 
 # 监听地址/端口走 PAPER_API_HOST / PAPER_API_PORT（与 app/core/config.py 的字段同名），

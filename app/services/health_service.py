@@ -514,7 +514,7 @@ def _container_embedding_spec() -> ProbeSpec:
         timeout_s=_timeout_for("embedding"),
         retries=settings.health_probe_retries,
         cache_ttl_s=_cache_ttl_for("embedding"),
-        detail="local-onnx embedding model and dimension",
+        detail="embedding model and dimension",
     )
 
 
@@ -570,7 +570,7 @@ def docling_spec() -> ProbeSpec:
 
 
 def rerank_spec() -> ProbeSpec:
-    """The cross-encoder behind ``RERANK_URL`` (the embedding container, here).
+    """The external cross-encoder behind ``RERANK_URL``.
 
     Optional on purpose: a reranker that cannot answer only means search keeps
     the first-stage order, so it is reported without degrading the deployment.
@@ -587,7 +587,7 @@ def rerank_spec() -> ProbeSpec:
         retries=settings.health_probe_retries,
         cache_ttl_s=_cache_ttl_for("rerank"),
         required=False,
-        detail="local-onnx rerank model",
+        detail="rerank model",
     )
 
 

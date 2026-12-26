@@ -1,4 +1,4 @@
-"""Shared local-onnx request conventions."""
+"""Shared HTTP conventions for external embedding and reranking services."""
 
 from urllib.parse import quote
 

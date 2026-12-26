@@ -1,6 +1,6 @@
 ﻿"""Cross-encoder reranking via the embedding service (SPEC-P1 section D2).
 
-The embedding container exposes ``POST /v1/rerank`` with a cross-encoder
+The external service exposes ``POST /v1/rerank`` with a cross-encoder
 selected by ``RERANK_MODEL``. This client is deliberately
 forgiving: retrieval must degrade to the first-stage order, never fail, when the
 reranker is missing, slow or returns garbage. Every failure path therefore

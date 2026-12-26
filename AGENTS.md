@@ -19,7 +19,7 @@
 - **核心技术栈**：
   - **语言与运行时**：`Python 3.12（依赖与虚拟环境一律走 uv，以 uv.lock 为准）；uvicorn 单 worker（导入流水线跑在应用进程内）`
   - **核心框架**：`FastAPI 0.141 + Pydantic 2.13（REST，/api/**）、MCP 2.3（/mcp，默认关闭）、SQLAlchemy 2.0 + Alembic（psycopg 3）、opensearch-py、minio-py、PyMuPDF（降级解析后端）、docling-serve（主解析后端，可选 profile）`
-  - **存储与中间件**：`PostgreSQL 15.2（元数据）、OpenSearch 3.6（CJK bigram 全文 + kNN 向量，别名切换做迁移）、MinIO（PDF 原件与解析产物）、独立推理容器（intfloat/multilingual-e5-large，1024 维，兼做交叉编码精排）`
+  - **存储与中间件**：`PostgreSQL 15.2（元数据）、OpenSearch 3.6（CJK bigram 全文 + kNN 向量，别名切换做迁移）、MinIO（PDF 原件与解析产物）、外部向量及精排 HTTP 接口`
 
 ### 1.2 目录结构与权责边界
 
@@ -36,7 +36,7 @@ paperbox/
 │   ├── workers/            # 进程内优先级队列与流水线任务
 │   ├── mcp/                # MCP 端点与工具（读 6 + 写 4），直调 service 层
 │   └── eval/               # 评测指标
-├── infra/                  # 依赖服务编排与镜像：PostgreSQL / OpenSearch / MinIO / Embedding / docling
+├── infra/                  # 依赖服务编排与镜像：PostgreSQL / OpenSearch / MinIO / docling
 ├── frontend/               # 独立 React / TypeScript / Vite WebUI，HTTP 调用 API，npm 管理依赖
 ├── migrations/             # Alembic 数据库迁移
 ├── scripts/                # 运维与真机验收脚本（建索引 / 批量导入 / 评测 / 对账 / 快照 / 健康检查）
@@ -61,7 +61,7 @@ paperbox/
 - `scripts/`：运维与真机验收脚本；脚本自造的数据必须能自行清理，不留合成数据。
 - `docs/`：非 plan 文档进 `docs/{architecture,progress,examine,old}/`；计划文档进 `.hermes/plans/`。
 - `logs/`：运行日志只写 `logs/{app,codex,eval}/`，不得写仓库根目录。
-- `infra/`：依赖服务的 compose 与镜像；本机开发默认依赖走 `127.0.0.1`（API 8077、OpenSearch 9200、Embedding 8090）。
+- `infra/`：依赖服务的 compose 与镜像；本机开发默认依赖走 `127.0.0.1`（API 8077、OpenSearch 9200）。
 
 ## 2. 架构设计与代码规范 (Architecture & Code Standards)
 

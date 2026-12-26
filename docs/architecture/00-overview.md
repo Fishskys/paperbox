@@ -30,7 +30,7 @@
 | `app/workers/` | 任务层 | 流水线 / 队列 / 清理 | ~1850 | 02 / 09 |
 | `app/mcp/` | agent 接口 | MCP 端点（传输 / 静态 Bearer / 审计 / 引用）+ 10 个工具（读 6、写 4），直调 service 层 | ~2600 | 11 |
 | `app/eval/` | 评测 | 指标纯函数 | ~180 | 10 |
-| `infra/` | 部署 | 四依赖容器 + embedding 服务 | — | 10 |
+| `infra/` | 部署 | 存储依赖与可选解析服务 | — | 10 |
 | `scripts/` | 工具 | 运维脚本 / 验收脚本 | — | 10 |
 | `migrations/` | 数据 | Alembic 迁移 | — | 01 |
 | `tests/` | 测试 | 单元测试（含 conftest 内存 SQLite） | — | 各模块[#7](#7-测试) |
@@ -60,7 +60,7 @@ HTTP 层 (app/api)
    │     ├── 检索 (app/search/hybrid + opensearch) ← ranking(RRF)
    │     ├── 元数据 (metadata_*) ← provenance ← identifiers ← tags ← venue
    │     ├── 存储 (object_storage: MinIO)
- │ └── 外部服务 (embedding_service: 容器 :8090)
+ │ └── 外部服务 (embedding_service: 向量 API)
    │             ├── /v1/embeddings （向量）
    │             └── /v1/rerank （精排）
    │
@@ -88,7 +88,7 @@ POST /api/papers/ingest/files（多文件 multipart，流式写 staging 边算 s
         → 回溯元数据（pdf_embedded → 启发式 → merge）
         → PARSING（parsing/pdf.py 抽文本 + structure 识别章节）
         → CHUNKING（chunking.py 切块）
- → EMBEDDING（embedding_service → 容器 :8090 /v1/embeddings）
+ → EMBEDDING（embedding_service → 向量 API /v1/embeddings）
         → INDEXING（`_index_rows` 组装文档：文本 + 向量 + `snapshot.paper_metadata_snapshot`；写别名 paper_chunks_current）
         → COMPLETED（fingerprint 可能升级，DOI > arXiv > title > sha256）
   → housekeeping（周期清理 staging / 解包临时目录）
@@ -136,7 +136,7 @@ POST /mcp（Streamable HTTP，Bearer）
 | 01 | `01-storage.md` | 存储层：PostgreSQL / MinIO / OpenSearch / 迁移 |
 | 02 | `02-ingestion-pipeline.md` | 导入流水线状态机与队列调度 |
 | 03 | `03-parsing-chunking.md` | PDF 解析、结构识别、切块、内嵌元数据 |
-| 04 | `04-embedding.md` | embedding 容器服务与应用侧调用 |
+| 04 | `04-embedding.md` | 外部向量服务服务与应用侧调用 |
 | 05 | `05-search.md` | 检索：hybrid / RRF / 过滤 / 聚合 |
 | 06 | `06-rerank-rewrite.md` | 两阶段精排与查询改写 |
 | 07 | `07-api.md` | HTTP API 层 |

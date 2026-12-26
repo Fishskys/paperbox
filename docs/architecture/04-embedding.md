@@ -1,37 +1,47 @@
 # 向量与重排序服务
 
-Paperbox 负责切块、选择模型和提供上下文；独立的 local-onnx 负责模型加载、前缀、分词、池化、归一化及推理调度。应用无需安装模型推理依赖。
+Paperbox 仅通过 HTTP 使用外部向量和精排服务，不安装或管理模型。
 
-## 部署与配置
+## 提供商列表
 
-1. 在独立的 local-onnx 源码目录执行 `docker build -t local-onnx/server .`，也可以在 `infra/.env` 指定 `LOCAL_ONNX_IMAGE`。检查 `/info` 中向量模型的 `normalization` 为 `l2`。
-2. [服务配置](../../infra/.env.example) 通过 `MODEL_CATALOG` 挂载[模型清单](../../infra/models.yaml)，权重目录 `EMBEDDING_MODELS_DIR` 默认持久化在 `infra/data/embedding-models`。首次加载需要可用的权重缓存或下载源。执行 `docker compose -f infra/docker-compose.yml up -d --force-recreate embedding`。
-3. [应用配置](../../.env.example) 的 `EMBEDDING_URL` 和 `RERANK_URL` 使用根地址，不带 `/v1`。本机默认 `http://127.0.0.1:8090`，同一容器网络可用 `http://embedding:8090`。服务默认仅向宿主机回环地址发布。启用 `LOCAL_ONNX_API_KEY` 时分别设置 `EMBEDDING_API_KEY` 与 `RERANK_API_KEY`。
-4. 在根 `.env` 设置 `EMBEDDING_MODEL`、`EMBEDDING_DIMENSION` 和 `RERANK_MODEL`，覆盖[默认配置](../../app/core/inference.toml)。重启 API。`EMBEDDING_TEXTS_PER_REQUEST` 控制客户端单次 HTTP 请求发送的文本条数（默认 16），不得超过推理服务的 `MAX_INPUTS_PER_REQUEST`（本部署默认 128）。服务端按模型配置动态拆分推理批次。
+源码部署编辑根 `.env`，单机安装编辑 `deploy/advanced.env`。两个列表都是单行 JSON 数组，默认 `[]`。以下为示例，模型 ID 和维度以实际服务为准：
 
-## CPU 与内存
+```dotenv
+EMBEDDING_PROVIDERS=[{"name":"office","url":"https://a.example.org","model":"vector-a","dimension":384},{"name":"lab","url":"https://b.example.org","model":"vector-b","dimension":768}]
+EMBEDDING_PROVIDER=office
+RERANK_PROVIDERS=[{"name":"office","url":"https://a.example.org","model":"rank-a"},{"name":"lab","url":"https://b.example.org","model":"rank-b"}]
+RERANK_PROVIDER=lab
+RERANK_ENABLED=true
+```
 
-Paperbox 不指定模型前向批大小或 Token 预算。模型清单只描述所需模型，动态组批由 local-onnx 服务端负责。自定义 `MODEL_CATALOG` 时以挂载的清单为准。
+新增时在对应数组末尾追加对象。同一列表内 `name` 必须唯一；同一服务的不同模型可用不同名称。`url` 是 HTTP(S) 根地址，不带 `/v1`，`model` 是服务端模型 ID。向量项必须填写正整数 `dimension`，还可指定 `send_title` 和 `health_mode`（仅用于健康探针）。每项可独立填写 `api_key`；仅保存在本机私有配置中。
 
-Paperbox 的推理容器默认 `ORT_THREADS=4`，与请求并发 `INFERENCE_WORKERS=2` 分开设置。`INFERENCE_BLAS_THREADS=1` 和 `INFERENCE_TOKENIZERS_PARALLELISM=false` 分别限制 OpenBLAS 和分词器的额外线程池。
+两类服务各选一项，互不影响。选择名称后使用该条目的完整配置，不继承单服务密钥。名称留空时沿用下方单服务字段，不自动取列表第一项。精排另受 `RERANK_ENABLED` 控制。修改后重启 API；单机安装执行 `./paperbox stop` 和 `./paperbox start`。新增候选项不改变索引，切换向量空间前按下方换模步骤重建。
 
-`INFERENCE_MALLOC_ARENA_MAX=4` 映射为容器内的 `MALLOC_ARENA_MAX`，限制 glibc 分配池数量，不是内存上限。比较不同配置时分别测量单条查询、批量请求和空闲卸载后的 RSS。默认空闲期为 86400 秒，验证回收时可在独立容器中缩短 `IDLE_TTL_SECONDS`。
+## 单服务兼容配置
+
+源码部署编辑根 `.env`，单机安装编辑 `deploy/advanced.env`。模型和维度均无默认值，安装时可留空。后续接入时按需配置：
+
+1. `EMBEDDING_URL` 和 `RERANK_URL` 是 API 进程可访问的服务根地址，不含 `/v1`。容器中的 `127.0.0.1` 指容器自身。
+2. `EMBEDDING_MODEL` 和 `EMBEDDING_DIMENSION` 必须与外部服务和索引一致。`EMBEDDING_TEXTS_PER_REQUEST` 默认 16，应符合服务限制。
+3. 精排默认关闭。接入时配置 `RERANK_MODEL` 并设 `RERANK_ENABLED=true`。按需分别填写 `EMBEDDING_API_KEY`、`RERANK_API_KEY`。
+
+未指定维度时，新索引不声明向量字段。为已有全文索引接入向量时，需先按目标维度准备索引并重嵌已有文档，单改配置不会补写向量。
 
 ## 调用契约
 
-- `POST /v1/embeddings` 传 `model`、`input`、`input_type`。查询为 `query`，切块为 `document`。仅文档且 `EMBEDDING_SEND_TITLE=true` 时传可用标题。服务按清单展开前缀，不含 `{title}` 就忽略标题。默认 E5 无前缀，mean 池化后输出 1024 维 L2 单位向量。应用校验返回模型、顺序、条数与维度。
-- `POST /v1/rerank` 传 `model`、`query`、`documents` 和可选 `top_n`。默认 `hindsight-ai/hs-rerank-1`，失败时保留一阶段排序。更换精排不需要重算向量。
+- `POST /v1/embeddings` 传 `model`、`input`、`input_type`。查询为 `query`，切块为 `document`。仅文档且 `EMBEDDING_SEND_TITLE=true` 时传可用标题。应用校验返回模型、顺序、条数与维度。
+- `POST /v1/rerank` 传 `model`、`query`、`documents` 和可选 `top_n`。失败时保留一阶段排序。更换精排不需要重算向量。
 - `GET /v1/models/{id}` 不加载权重。健康探针检查类型与模型 ID，嵌入还检查维度。冷模型读 `dimension_configured`，已加载模型读 `dimension`。启动时还与 OpenSearch 映射对账。登记成功不代表权重可用，部署后应实际调用两个接口。
-- `/health` 的 `queue` 显示排队与超时，`loaded_models` 显示驻留状态。由 local-onnx 管理并发、空闲回收和容量淘汰。
 
 ## 9. 换 embedding 模型 runbook
 
-**从未归一化的 E5 索引切换时**，模型名和维度不变，启动检查及 `--auto` 无法发现尺度变化。暂停读写，在独立目标索引中全量重建。执行 `uv run python scripts/reindex.py --dry-run` 确认覆盖全库，再去掉 `--dry-run`。核验文档向量范数和检索结果后切换索引并重启 API 清空查询缓存。不要混用新旧向量。
+**从未归一化的索引切换时**，模型名和维度不变，启动检查及 `--auto` 无法发现尺度变化。暂停读写，在独立目标索引中全量重建。执行 `uv run python scripts/reindex.py --dry-run` 确认覆盖全库，再去掉 `--dry-run`。核验文档向量范数和检索结果后切换索引并重启 API 清空查询缓存。不要混用新旧向量。
 
 更改向量模型、权重、池化、归一化或文档前缀时，即使维度不变也要重新编码。更改标题传递策略时，如果模型使用标题，也要重算。仅改变精排模型不影响索引。
 
-1. 在清单登记权重、维度和前缀，重建服务容器并确认模型可用。
-2. 在根 `.env` 选择模型与维度。暂停写入，准备目标索引，重启应用，避免新旧向量混用。
+1. 确认外部服务支持目标模型、输入字段和预期维度。
+2. 在应用配置中选择模型与维度。暂停写入，准备目标索引，重启应用，避免新旧向量混用。
 3. **索引**：维度没变 → 不用动索引；维度变了 → `knn_vector` 不可原地改，先
    `uv run python scripts/create_index.py --index paper_chunks_vN+1`（新物理索引；**不要**用
    `--migrate-from`，它现在会在维度不同时拒绝——`_reindex` 原样拷贝向量，跨维度必然是错的），并把 `OPENSEARCH_INDEX` 指过去。
@@ -51,4 +61,4 @@ Paperbox 的推理容器默认 `ORT_THREADS=4`，与请求并发 `INFERENCE_WORK
 
 ## 查询向量复用
 
-`embedding_service.embed_text` 对无标题的 query 使用进程内 LRU，`QUERY_VECTOR_CACHE_SIZE` 默认 256，范围 0～4096，0 同时关闭缓存和并发合并。键包含端点、模型、维度及原始查询的 SHA-256，不保存查询原文。相同键的并发请求共享一次推理，失败不缓存；返回独立列表。能无损表示时使用 float32，否则保留 float64。1024 维时默认满载向量数据约 1～2 MiB，另有少量键和容器开销。文档、搜索结果和权限判断不缓存。若原地替换同名模型权重或检索前缀，需重启 API 进程清空缓存。
+`embedding_service.embed_text` 对无标题的 query 使用进程内 LRU，`QUERY_VECTOR_CACHE_SIZE` 默认 256，范围 0～4096，0 同时关闭缓存和并发合并。键包含端点、模型、维度及原始查询的 SHA-256，不保存查询原文。相同键的并发请求共享一次推理，失败不缓存；返回独立列表。能无损表示时使用 float32，否则保留 float64。缓存用量随向量维度变化。文档、搜索结果和权限判断不缓存。若原地替换同名模型权重或检索前缀，需重启 API 进程清空缓存。

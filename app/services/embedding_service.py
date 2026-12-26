@@ -112,6 +112,8 @@ def embed_texts(
     items = list(texts)
     if not items:
         return []
+    if not (settings.embedding_url and settings.embedding_model and settings.embedding_dimension):
+        raise EmbeddingError("Embedding requires EMBEDDING_URL, EMBEDDING_MODEL and EMBEDDING_DIMENSION")
 
     if batch_size is None:
         batch_size = settings.embedding_texts_per_request
@@ -285,6 +287,8 @@ def check_dimension_consistency() -> dict[str, int | None]:
     embed or search correctly, so it must not come up at all.
     """
     expected = settings.embedding_dimension
+    if expected is None or not settings.embedding_url or not settings.embedding_model:
+        return {"expected": expected, "container": None, "index": None}
     container = container_dimension()
     live = index_dimension()
     if container is not None and container != expected:

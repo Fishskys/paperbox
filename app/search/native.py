@@ -130,7 +130,7 @@ INNER_HITS_NAME = "evidence"
 DEFAULT_INNER_HITS = 3
 
 #: ``_source`` filter for the main hits and the inner hits alike: full ``_source``
-#: would drag the 1024-dimension embedding vector along for every document.
+#: would drag the embedding vector along for every document.
 _SOURCE_FILTER: dict[str, Any] = {"includes": list(SOURCE_FIELDS)}
 
 

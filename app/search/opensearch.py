@@ -233,7 +233,7 @@ def bulk_update_documents(
 def build_reindex_body(source: str, dest: str) -> dict[str, Any]:
     """Body for a server-side ``_reindex`` copy of every document.
 
-    Documents are copied verbatim (``_source`` untouched), so the 1024-dim
+    Documents are copied verbatim (``_source`` untouched), so the stored
     ``embedding`` vectors travel with them and nothing is re-embedded.
     """
     return {"source": {"index": source}, "dest": {"index": dest}}

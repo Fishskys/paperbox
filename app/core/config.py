@@ -12,7 +12,6 @@ from __future__ import annotations
 import os
 import tempfile
 import time
-import tomllib
 from functools import lru_cache
 from pathlib import Path
 
@@ -33,8 +32,10 @@ if hasattr(time, "tzset"):  # POSIX 有 tzset；Windows 交给系统时区
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.inference import EmbeddingProvider, Provider, select_provider
+from app.core import runtime_config
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
-_INFERENCE = tomllib.loads(Path(__file__).with_name("inference.toml").read_text("utf-8"))
 
 #: Accepted values of ``PARSER_BACKEND``. ``docling`` is the new primary backend,
 #: ``pypdf`` the degradation backend (and the default until the acceptance run).
@@ -79,6 +80,7 @@ class Settings(BaseSettings):
         env_file=str(REPO_ROOT / ".env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
+        hide_input_in_errors=True,
         extra="ignore",
     )
 
@@ -94,8 +96,7 @@ class Settings(BaseSettings):
     system_container_runtime: str = Field(default="auto", pattern="^(auto|podman|docker|disabled)$", alias="SYSTEM_CONTAINER_RUNTIME")
     system_container_names: dict[str, str] = Field(default_factory=lambda: {
         "postgres": "paperbox-postgres", "opensearch": "paperbox-opensearch",
-        "minio": "paperbox-minio", "embedding": "paperbox-embedding",
-        "rerank": "paperbox-embedding", "docling": "paperbox-docling",
+        "minio": "paperbox-minio", "docling": "paperbox-docling",
     }, alias="SYSTEM_CONTAINER_NAMES")
     system_metrics_timeout_s: float = Field(default=3, ge=0.1, le=10, alias="SYSTEM_METRICS_TIMEOUT_S")
     system_log_scan_bytes: int = Field(default=8 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024, alias="SYSTEM_LOG_SCAN_BYTES")
@@ -137,24 +138,23 @@ class Settings(BaseSettings):
     minio_bucket: str = Field(default="paperbox", alias="MINIO_BUCKET")
 
     # --- Inference service ---
-    embedding_url: str = Field(default="http://127.0.0.1:8090", alias="EMBEDDING_URL")
-    embedding_model: str = Field(default=_INFERENCE["embedding_model"], alias="EMBEDDING_MODEL", pattern=r"^\S+$")
-    embedding_dimension: int = Field(default=_INFERENCE["embedding_dimension"], alias="EMBEDDING_DIMENSION", gt=0)
+    embedding_providers: list[EmbeddingProvider] = Field(default_factory=list, alias="EMBEDDING_PROVIDERS")
+    embedding_provider: str = Field(default="", alias="EMBEDDING_PROVIDER")
+    embedding_url: str = Field(default="", alias="EMBEDDING_URL")
+    embedding_model: str = Field(default="", alias="EMBEDDING_MODEL", pattern=r"^\S*$")
+    embedding_dimension: int | None = Field(default=None, alias="EMBEDDING_DIMENSION", gt=0)
     embedding_send_title: bool = Field(default=True, alias="EMBEDDING_SEND_TITLE")
     embedding_texts_per_request: int = Field(default=16, alias="EMBEDDING_TEXTS_PER_REQUEST")
     query_vector_cache_size: int = Field(default=256, ge=0, le=4096, alias="QUERY_VECTOR_CACHE_SIZE")
     catalog_snapshot_mb: int = Field(default=24, ge=0, alias="CATALOG_SNAPSHOT_MB")
-    #: Per-batch HTTP timeout. The embedding container serializes inference
-    #: behind a FIFO queue (T7.3), so a request can legitimately wait for the
-    #: ones ahead of it: the timeout must exceed the worst-case queue wait,
-    #: otherwise normal backpressure shows up as a failed batch.
+    #: Per-batch HTTP timeout includes any server-side queueing.
     embedding_timeout: float = Field(default=300.0, alias="EMBEDDING_TIMEOUT")
     embedding_max_retries: int = Field(default=2, alias="EMBEDDING_MAX_RETRIES")
     #: Which contract the **probe** speaks (``container`` | ``openai_compatible``).
     embedding_health_mode: str = Field(
         default=EMBEDDING_HEALTH_CONTAINER, alias="EMBEDDING_HEALTH_MODE"
     )
-    embedding_api_key: str = Field(default="", alias="EMBEDDING_API_KEY")
+    embedding_api_key: str = Field(default="", alias="EMBEDDING_API_KEY", repr=False, exclude=True)
 
     # --- HTTP API ---
     paper_api_key: str = Field(default="change-me", alias="PAPER_API_KEY")
@@ -176,13 +176,13 @@ class Settings(BaseSettings):
     auth_read_access: str = Field(default="public", alias="AUTH_READ_ACCESS")
 
     # --- rerank (SPEC-P1 section D2) ---
+    rerank_providers: list[Provider] = Field(default_factory=list, alias="RERANK_PROVIDERS")
+    rerank_provider: str = Field(default="", alias="RERANK_PROVIDER")
     #: Enable cross-encoder reranking.
-    rerank_enabled: bool = Field(default=True, alias="RERANK_ENABLED")
-    rerank_model: str = Field(
-        default=_INFERENCE["rerank_model"], alias="RERANK_MODEL", pattern=r"^\S+$"
-    )
-    rerank_api_key: str = Field(default="", alias="RERANK_API_KEY")
-    rerank_url: str = Field(default="http://127.0.0.1:8090", alias="RERANK_URL")
+    rerank_enabled: bool = Field(default=False, alias="RERANK_ENABLED")
+    rerank_model: str = Field(default="", alias="RERANK_MODEL", pattern=r"^\S*$")
+    rerank_api_key: str = Field(default="", alias="RERANK_API_KEY", repr=False, exclude=True)
+    rerank_url: str = Field(default="", alias="RERANK_URL")
     rerank_timeout: float = Field(default=60.0, alias="RERANK_TIMEOUT")
     rerank_cache_size: int = Field(default=128, ge=0, le=4096, alias="RERANK_CACHE_SIZE")
     #: Candidate over-fetch factor before reranking (top_k * this).
@@ -461,6 +461,29 @@ class Settings(BaseSettings):
     @classmethod
     def _normalize_log_level(cls, value: str) -> str:
         return value.strip().upper()
+
+    @model_validator(mode="after")
+    def _resolve_inference_providers(self) -> Settings:
+        # Replace the entire connection, including empty keys, to prevent credential reuse.
+        vector = select_provider(self.embedding_providers, self.embedding_provider, "EMBEDDING")
+        ranker = select_provider(self.rerank_providers, self.rerank_provider, "RERANK")
+        if vector is not None:
+            self.embedding_url = str(vector.url).rstrip("/")
+            self.embedding_model = vector.model
+            self.embedding_dimension = vector.dimension
+            self.embedding_api_key = vector.api_key.get_secret_value()
+            self.embedding_health_mode = vector.health_mode
+            self.embedding_send_title = vector.send_title
+        if ranker is not None:
+            self.rerank_url = str(ranker.url).rstrip("/")
+            self.rerank_model = ranker.model
+            self.rerank_api_key = ranker.api_key.get_secret_value()
+        return self
+
+    @field_validator("embedding_dimension", mode="before")
+    @classmethod
+    def _blank_dimension(cls, value: object) -> object:
+        return None if value == "" else value
 
     @field_validator("embedding_texts_per_request")
     @classmethod
@@ -780,7 +803,8 @@ def parse_timeout_overrides(value: str | None) -> dict[str, float]:
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """Return the process-wide settings singleton."""
-    return Settings()
+    _, overrides = runtime_config.read()
+    return Settings(**{key.upper(): value for key, value in overrides.items()})
 
 
 settings = get_settings()

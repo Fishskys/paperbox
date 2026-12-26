@@ -4,7 +4,7 @@
 #   A) 依赖跑在同一台宿主上：依赖地址用 127.0.0.1:PORT，容器内用
 #      host.docker.internal 回宿主（Linux 引擎不自带该名字，下面显式声明）。
 #   B) 依赖与应用在同一个 docker 网络：把 .env 里的 *_URL 换成服务名即可
-#      （postgres:5432 / opensearch:9200 / minio:9000 / embedding:8090），
+#      （postgres:5432 / opensearch:9200 / minio:9000），
 #      此时把两侧 compose 加入同一 external 网络即可，extra_hosts 可去掉。
 #
 # 首次启动前先应用迁移（在仓库根执行一次）：
@@ -34,6 +34,7 @@ services:
     build: .
     image: paperbox/api:0.10.0
     container_name: paperbox-api
+    volumes: ["settings:/srv/data/settings"]
     restart: unless-stopped
     logging:
       driver: json-file
@@ -52,3 +53,6 @@ services:
     # 故意不设 healthcheck：本项目的依赖探测是只按需的（启动一次 + 调用 /health 时），
     # compose 的 healthcheck 是定时轮询，与该策略冲突。健康状态看 /health 的
     # `degraded` 字段或 scripts/healthcheck.py；进程崩溃由 restart 策略拉起。
+
+volumes:
+  settings: {}

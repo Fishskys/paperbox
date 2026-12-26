@@ -159,14 +159,14 @@ def test_runtime_missing_remote_and_shared_containers(tmp_path, monkeypatch):
     monkeypatch.setattr(metrics, "_PROC", tmp_path)
     process(tmp_path, os.getpid(), 1, 100, 90)
     process(tmp_path, 42, 1, 300, 200)
-    monkeypatch.setattr(metrics, "_containers", lambda: {"paperbox-embedding": 42})
+    monkeypatch.setattr(metrics, "_containers", lambda: {"external-models": 42})
     monkeypatch.setattr(settings, "embedding_url", "http://127.0.0.1:8090")
     monkeypatch.setattr(settings, "rerank_url", "http://127.0.0.1:8090")
     monkeypatch.setattr(settings, "opensearch_url", "http://remote.test:9200")
     result = metrics.snapshot()
     assert result.backend.rss_bytes == 100 * 1024
     assert result.dependencies["embedding"] == result.dependencies["rerank"]
-    assert result.dependencies["embedding"].rss_bytes == 300 * 1024
+    assert result.dependencies["embedding"].rss_bytes is None
     assert result.dependencies["opensearch"].rss_bytes is None
     assert result.dependencies["postgres"].source == "unavailable"
 

@@ -13,8 +13,8 @@ What it creates (names are stable, so the script can find them again):
   local endpoint appended to ``trusted_connector_endpoints_regex`` (default list
   is preserved verbatim — the setting *replaces* the list, it does not append).
 * connector ``paperbox-fastembed-e5`` + remote model ``paperbox-e5-local``:
-  forwards to the local fastembed service (``http://embedding:8090/v1/embeddings``,
-  reachable container-to-container). No model is loaded inside OpenSearch, so the
+  forwards to the external embeddings endpoint reachable from OpenSearch.
+  No model is loaded inside OpenSearch, so the
   1 GB heap is untouched.
 * index ``paper_repr``: **one document per paper**, ``_id = paper_id``, so SRW
   judgments (which are keyed by document id) can hold our paper-level labels
@@ -42,6 +42,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -65,7 +67,7 @@ MANIFEST = ROOT / "evals" / "srw" / "manifest.json"
 REPR_INDEX = "paper_repr"
 CONNECTOR_NAME = "paperbox-fastembed-e5"
 MODEL_NAME = "paperbox-e5-local"
-FASTENDPOINT = "embedding:8090"
+EMBEDDING_BASE = os.getenv("SRW_EMBEDDING_URL", settings.embedding_url).rstrip("/")
 #: The pipeline bodies live in the app (``app/search/native.py``): the native
 #: retrieval backend reads the very same objects, so defining them twice would
 #: only create drift. SRW calls the normalization pipeline "minmax"; the app
@@ -150,7 +152,7 @@ def apply_cluster_settings(client: httpx.Client) -> dict[str, Any]:
     key = "plugins.ml_commons.trusted_connector_endpoints_regex"
     # 已持久化过就出现在 persistent 里（defaults 只剩未被覆盖的键），两处都看
     existing = (current.get("persistent") or {}).get(key) or (current.get("defaults") or {}).get(key) or []
-    ours = f"^http://{FASTENDPOINT}/.*$"
+    ours = f"^{re.escape(EMBEDDING_BASE)}/v1/embeddings$"
     wanted = list(existing) + ([ours] if ours not in existing else [])
     body = {
         "persistent": {
@@ -178,13 +180,10 @@ def connector_body() -> dict[str, Any]:
     # and basic punctuation") and refuses an empty credential — both learned live.
     return {
         "name": CONNECTOR_NAME,
-        "description": (
-            "Local fastembed service, OpenAI-compatible /v1/embeddings at "
-            f"{FASTENDPOINT}. No auth required. Credential is a placeholder."
-        ),
+        "description": "External embedding service for search evaluation.",
         "version": "1",
         "protocol": "http",
-        "parameters": {"endpoint": FASTENDPOINT, "model": settings.embedding_model},
+        "parameters": {"endpoint": EMBEDDING_BASE, "model": settings.embedding_model},
         "credential": {"api_key": "local-no-auth"},
         # 默认 max_connection=30 / read_timeout=30 / max_retry_times=0 —— 优化器按查询数并发打
         # 远程模型时会把连接池打满，2026-10-01 实测 en 扫描 3300 变体里 1642 个 ERROR
@@ -202,7 +201,7 @@ def connector_body() -> dict[str, Any]:
             {
                 "action_type": "predict",
                 "method": "POST",
-                "url": "http://${parameters.endpoint}/v1/embeddings",
+                "url": "${parameters.endpoint}/v1/embeddings",
                 "headers": {"Content-Type": "application/json"},
                 "request_body": '{ "input": ${parameters.input}, "model": "${parameters.model}" }',
                 "pre_process_function": "connector.pre_process.openai.embedding",
@@ -239,7 +238,10 @@ def ensure_model(client: httpx.Client) -> str:
     if cid:
         print(f"  connector 复用: {cid}")
         existing = _call(client, "GET", f"/_plugins/_ml/connectors/{cid}")
-        if existing.get("client_config") != connector_body()["client_config"]:
+        desired = connector_body()
+        updates = {k: desired[k] for k in ("client_config", "parameters", "actions")
+                   if existing.get(k) != desired[k]}
+        if updates:
             # 改 connector 前必须先把用它的模型退服（否则 400：models are still using this connector）
             mid_old = find_model(client)
             if mid_old:
@@ -247,8 +249,8 @@ def ensure_model(client: httpx.Client) -> str:
                 import time as _t
 
                 _t.sleep(3)
-            _call(client, "PUT", f"/_plugins/_ml/connectors/{cid}", {"client_config": connector_body()["client_config"]})
-            print("  connector client_config 已更新（模型将在下面重新部署）")
+            _call(client, "PUT", f"/_plugins/_ml/connectors/{cid}", updates)
+            print("  connector 已更新（模型将在下面重新部署）")
     else:
         created = _call(client, "POST", "/_plugins/_ml/connectors/_create", connector_body())
         cid = created["connector_id"]

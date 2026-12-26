@@ -52,6 +52,7 @@ const JobsPage = lazy(() => import("./pages/Jobs"));
 const DataCheckPage = lazy(() => import("./pages/DataCheck"));
 const MaintenancePage = lazy(() => import("./pages/Maintenance"));
 const CleanupPage = lazy(() => import("./pages/Cleanup"));
+const SystemSettings = lazy(() => import("./pages/SystemSettings"));
 
 const groups = [
   {
@@ -100,6 +101,7 @@ const groups = [
       { label: "索引维护", path: "/system/index" },
       { label: "元数据维护", path: "/system/metadata" },
       { label: "系统清理", path: "/system/cleanup" },
+      { label: "系统配置", path: "/system/settings" },
     ],
   },
 ];
@@ -288,6 +290,7 @@ function Workspace() {
                         <Route path="/system/index" element={<MaintenancePage key="index" kind="index" />} />
                         <Route path="/system/metadata" element={<MaintenancePage key="metadata" kind="metadata" />} />
                         <Route path="/system/cleanup" element={<CleanupPage />} />
+                        <Route path="/system/settings" element={<SystemSettings />} />
                         <Route path="/system/observability" element={<Observability />} />
                         <Route path="/system/status" element={<LegacyRoute to="/system/observability" />} />
                         <Route

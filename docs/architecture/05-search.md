@@ -31,7 +31,7 @@
 **不做**：
 
 - 精排模型调用细节、候选窗内降级策略、查询改写的 prompt/模型选择 → 见 06 号文档；本文只写**调用点与响应字段**。
-- PDF 解析/切块（03）、embedding 容器（04）、元数据合并与 provenance（08）。
+- PDF 解析/切块（03）、外部向量服务（04）、元数据合并与 provenance（08）。
 - 分页偏移：请求体没有 `offset`/`page`/`from`，只有 `top_k`（`app/schemas/search.py`）。这是设计选择而非缺口，但客户端无法翻页。
 - 过滤不走 PostgreSQL：所有过滤都在 OpenSearch 文档上做（见 [#5](#5-不变量与踩过的坑) 第 2 条）。
 
@@ -90,7 +90,7 @@
 | `paper_type` / `volume` / `issue` / `pages` / `identifiers` | `keyword` | 元数据层新列；`identifiers` 是 `scheme:value` 串（如 `doi:10.1109/…`）（`mappings.py`） |
 | `publication_date` | `date` | ISO 日期（`mappings.py`） |
 | `ieee_terms` / `author_terms` / `dynamic_index_terms` / `source_tags` | `keyword` | 按 `papers_tags.kind` 分列的索引词；`tags` 仍是四者的并集（`mappings.py`） |
-| `embedding` | `knn_vector(1024)` | `hnsw` / `l2` / `lucene`，`ef_construction=128`、`m=16`（`mappings.py`） |
+| `embedding` | `knn_vector` | `hnsw` / `l2` / `lucene`，`ef_construction=128`、`m=16`（`mappings.py`） |
 | `embedding_model` / `embedding_dimension` / `created_at` | `keyword` / `integer` / `date` | |
 | `parser_backend` / `parser_version` | `keyword` | **哪条解析器产出了这条 chunk**（`mappings.py`，值来自 `papers` 的两个戳列，`tasks.py`）。可以按它筛出「后端切换没覆盖到」的论文（`parser_backend: pypdf`）；同一个字段也是 `GET /api/consistency` 的 `parser_backends` 普查依据（加 `?parser_papers=true` 连论文 id 清单一起给，`scripts/reindex.py --parser-backend pypdf\|unknown` 直接吃这份清单） |
 
@@ -223,7 +223,7 @@ v2 路径（两条查询 + 进程内 RRF + `aggregate_papers`）**保留**：两
 | `OPENSEARCH_INDEX` | `paper_chunks_v3` | 物理索引名（`INDEX`） | `config.py`；`opensearch.py` |
 | `OPENSEARCH_ALIAS` | `paper_chunks_current` | 读写别名（`ALIAS`） | `config.py`；`opensearch.py` |
 | `EMBEDDING_MODEL` | `BAAI/bge-m3` | 文档/查询向量模型标记 | `config.py` |
-| `EMBEDDING_DIMENSION` | `1024` | `knn_vector` 维度 | `config.py`；`mappings.py` |
+| `EMBEDDING_DIMENSION` | 空 | `knn_vector` 维度 | `config.py`；`mappings.py` |
 | `RERANK_CANDIDATES` | `5` | 一阶段候选窗倍数 `top_k × N` | `config.py`；`hybrid.py` |
 | `RRF_KEYWORD_WEIGHT` | `1.0` | keyword 腿在 RRF 中的权重（0 即废掉该腿） | `config.py`；`hybrid.py` |
 | `RRF_SEMANTIC_WEIGHT` | `1.0` | semantic 腿权重 | `config.py`；`hybrid.py` |
@@ -263,7 +263,7 @@ v2 路径（两条查询 + 进程内 RRF + `aggregate_papers`）**保留**：两
 | `tests/test_index_migration.py` | 18 | CJK 分析器落在 `title`/`text`/`section_title`、keyword/integer/`knn_vector` 未被改动、`knn: true` 等 settings、`_reindex` body 无 script/无 `_source`（向量随文档搬）、别名切换 body 含 `is_write_index`、计数不等的安全闸、假客户端下 migrate 的 5 条路径（0/1/2 退出码、跳过拷贝、保留旧索引）、CLI 默认与覆盖 |
 | `tests/test_search_log.py` | 19 | `serialize_results`：rank 从 1 起、按 limit 截断、非正 limit 不记录、跳过非 dict、字段集 == `RESULT_FIELDS`、`evidence_count` 三种来源、`retrieval_score` 回退到 `score`；`log_search` 在 DB 故障/异常下不抛且 rollback、关闭时不写、落库行内容与 `took_ms` 取整、按配置截断结果；`serialize_search_log` 的 datetime/None 透传 |
 | `tests/test_search_api.py` | 3 | `POST /api/search` 的错误映射：后端抛 `SearchError` → 503 `search backend unavailable`（不是 500）、`ValueError` → 422、`search_service.SearchError` 必须存在 |
-| `tests/test_index_snapshot.py` | 9 | 映射与文档形状快照：新字段类型（`venue_year` integer / `publication_date` date / 其余 keyword）、tag 四个 kind 分列、`identifiers` 形状、`embedding` 仍 1024 维 knn |
+| `tests/test_index_snapshot.py` | 9 | 映射与文档形状快照：新字段类型（`venue_year` integer / `publication_date` date / 其余 keyword）、tag 四个 kind 分列、`identifiers` 形状、`embedding` 维度按配置生成 |
 | `tests/test_refresh_index_metadata.py` | 13 | 快照刷新：每 chunk 一条 partial update（不含 `embedding`/`text`）、先 mapping 后文档、跳过软删与无 chunk 论文、`--dry-run`/`--paper-id`/`--no-mapping`、DISTINCT+ORDER BY 选择列覆盖 |
 
 相邻但不属本模块主测：`tests/test_rerank.py`（25 例，含 `api/search.py::serialize_results`）、`tests/test_query_rewrite.py`（28 例，含 `_maybe_rewrite` 门控）。
@@ -280,7 +280,6 @@ v2 路径（两条查询 + 进程内 RRF + `aggregate_papers`）**保留**：两
 7. **`GET /api/search-logs` 无分页偏移**：只有 `limit`（1..200）/`since`/`mode`（`api/search_logs.py`、`search_log_service.py`），取不到第 200 条以后的历史。
 8. **过滤不暴露 `section` / `paper_id` / `chunk_id`**：这些在映射里是 keyword 字段（`mappings.py`），但 `build_filters` 未生成对应子句，`KEYWORD_FIELDS` 是映射层清单、不是 API 能力清单。
 9. **`tag` 过滤**：`papers_tags` 由元数据层写入，`_index_rows` 把四个 kind 快照进索引（`snapshot.py`），过滤能命中真实数据；但**改元数据后要刷新快照**（`scripts/refresh_index_metadata.py`）才可见。
-10. **查询侧 e5 前缀（`query:`）未做**：`embed_text(query)` 直接送原文（`hybrid.py`），`docs/progress/project.md:[#11](../progress/project.md#11-中文检索修复做了什么量到了什么2026-09-12spec-p1-h-节)` 把前缀列为未实施的备选方向。
 11. **native 后端定档**：`SEARCH_BACKEND` 默认 `native`；`python` 路径保留为 A/B 基线与降级路径（`backend=python` 逐次覆盖即可切回）。定档依据见 [#4](#4-调用链从入口到落地逐跳)b 与 `docs/progress/search-native.md` [#8.9](../progress/search-native.md#89-m5原生-hybrid--collapse-的-ab2026-10-01)–[#8.11](../progress/search-native.md#811-定档search_backendnative2026-10-01主人拍板)。
 **定档后仍保留这两百多行胶水**：`python` 路径**故意保留**（A/B 基线 + 降级路径，`backend=python` 逐次覆盖即可切回），所以 `app/search/ranking.py`（`rrf_fuse`，93 行）、`hybrid.py` 的融合分支、`aggregate_papers` + `_select_evidence` + `_best_score`
 与 `tests/test_rrf.py`**仍在服役**——它们同时是 native 路径的公共服务（聚合、evidence、归一）。

@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from app.core.config import settings
+
 CREATE_INDEX_PATH = (
     Path(__file__).resolve().parents[1] / "scripts" / "create_index.py"
 )
@@ -79,7 +81,7 @@ def test_the_same_dimension_passes_the_guard(monkeypatch) -> None:
     monkeypatch.setattr(script, "ensure_index", ensure_index)
     with pytest.raises(ReachedEnsureIndex):
         script.migrate(
-            GuardClient(1024),
+            GuardClient(settings.embedding_dimension),
             old_index="old",
             new_index="new",
             alias="paper_chunks_current",

@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 状态 | 依据 commit 54048a3 的工作树实测（2026-09-22） |
-| 关键文件 | `app/services/rerank_service.py`、`app/services/query_rewrite_service.py`、`app/search/hybrid.py`（精排落地）、`app/services/search_service.py`、`app/api/search.py`、`app/schemas/search.py`、`app/core/config.py`、`infra/models.yaml` |
+| 关键文件 | `app/services/rerank_service.py`、`app/services/query_rewrite_service.py`、`app/search/hybrid.py`（精排落地）、`app/services/search_service.py`、`app/api/search.py`、`app/schemas/search.py`、`app/core/config.py` |
 | 相关文档 | `docs/old/SPEC-P1-20260912.md`（D2/I1）、`AGENTS.md`（第 3.4 节/第 3.6 节）、`evals/report-jina-rerank-comparison.md`、`evals/report-jina-rerank.md`、`evals/report-zh-llm-rewrite.md`、`.env.example` |
 
 ## 1. 职责边界（做什么 / 不做什么）
@@ -14,7 +14,6 @@
 | `query_rewrite_service` | 把含 CJK 的查询发给 OpenAI 兼容 `/chat/completions`，清洗成单行英文检索式 | 不做多候选/多轮、不做查询扩展、不做结果缓存；失败一律降级为原查询（`query_rewrite_service.py`） |
 | `hybrid._apply_rerank` | 用精排分重排候选、保留一阶段分到 `retrieval_score`、min-max 归一到 `score`、截断 `top_k*2` | 不直接决定最终论文列表（论文级聚合另有其人） |
 | `api.search` | 改写门控、`rerank`/`rewrite` 响应块组装、耗时统计、搜索日志落库 | 不实现检索逻辑 |
-| `local-onnx` | 根据模型清单分批运行交叉编码器 | 不负责选择候选 |
 
 ## 2. 关键文件与函数（文件 → 函数/类 → 作用）
 
@@ -38,7 +37,6 @@
 | `app/api/search.py` | `search(request)` `search()` | 入口：改写 → 检索 → 响应块 |
 | 同上 | `maybe_rewrite(query)` `app/services/search_pipeline.py` | 门控（开关 + `needs_rewrite`），关闭时零 HTTP 调用 |
 | `app/schemas/search.py` | `SearchRerankInfo` / `SearchRewriteInfo` / `SearchResponse` | 响应契约 |
-| local-onnx 模型清单 | `batch_size` | 限制单次前向的候选数，不限制 HTTP 精排请求的候选总数 |
 
 ## 3. 数据结构
 
@@ -96,8 +94,6 @@
 | 日志文案 | 降级 warning：`rerank request failed, falling back to first-stage order`、`rerank response was not JSON, falling back`、`rerank response was not an object`/`missing 'results'`/`returned %d scores for %d documents`/`index %s is out of range`；正常 info：`chunk search finished` 带 `rerank`/`rerank_took_ms`（`hybrid.py`） | 同上 |
 | `rerank_took_ms` 口径 | 客户端整段耗时（含网络与容器排队），容器自己的 `took_ms` 未被读取（只取 `results`） | `hybrid.py`；`rerank_service.py` |
 | `RERANK_MODEL` | 每次请求显式指定模型 | `rerank_service.py` |
-| 精排前向开销 | local-onnx 按查询和候选组成的文本对分词，按补齐后的长度和条数动态分批。候选越多，可能需要的前向次数越多。 | local-onnx 模型清单 |
-| 容器侧无候选上限 | `RerankRequest.documents` 不设 `max_length`（对比 `/v1/embeddings` 的 `MAX_INPUTS_PER_REQUEST` 限批），长候选清单由容器内部切批，不会 422 | `infra/models.yaml`、|
 | 改写触发条件 | 需同时满足：`QUERY_REWRITE_ENABLED=true`、查询非空、长度 ≤ `QUERY_REWRITE_MAX_CHARS`、命中 CJK 正则；**纯 ASCII 查询即使开启也不改** | `app/services/search_pipeline.py`；`query_rewrite_service.py`；`tests/test_query_rewrite.py` |
 | 改写失败降级 | 非 200、JSON 解析失败、无 `choices`/`content`、清洗后为空、改写结果与原查询相同 → `applied=false`、原查询继续检索 | `query_rewrite_service.py`；`tests/test_query_rewrite.py` |
 | 启动即校验 | `QUERY_REWRITE_ENABLED=true` 时 `URL`/`MODEL`/`API_KEY` 任一为空 → `Settings()` 抛 `ValueError`，进程起不来（不静默降级） |；`tests/test_query_rewrite.py` |
@@ -111,14 +107,12 @@
 
 | 键 | 默认值 | 作用 | 出处 |
 |---|---|---|---|
-| `RERANK_ENABLED` | `true` | 服务端是否具备精排能力；`false` 时 `rerank_texts` 直接返回 `None` | `app/core/config.py` |
-| `RERANK_MODEL` | `hindsight-ai/hs-rerank-1` | 请求与响应中的模型 ID | `app/core/inference.toml` |
-| `RERANK_URL` | `http://127.0.0.1:8090` | 精排容器基址，拼 `/v1/rerank`、`/health` | `app/core/config.py` |
+| `RERANK_ENABLED` | `false` | 服务端是否具备精排能力；`false` 时 `rerank_texts` 直接返回 `None` | `app/core/config.py` |
+| `RERANK_MODEL` | 空 | 请求与响应中的模型 ID | `app/core/config.py` |
+| `RERANK_URL` | 空 | 精排服务基址，拼 `/v1/rerank`、`/health` | `app/core/config.py` |
 | `RERANK_TIMEOUT` | `60` | 等待时限（秒） | `app/core/config.py` |
 | `RERANK_CACHE_SIZE` | `128` | 精排批次数上限，0～4096，0 关闭缓存和并发合并 | `app/core/config.py` |
 | `RERANK_CANDIDATES` | `5` | 一阶段过取倍数，候选数 = `top_k × 此值` | `app/core/config.py` |
-| `batch_size` | `8` | 精排单次前向最多处理的文本对数 | local-onnx 模型清单 |
-| `max_batch_tokens` | `1024` | 单次前向补齐后的 Token 预算，超预算单条独立执行 | local-onnx 模型清单 |
 | `RERANK_API_KEY` | 空 | 精排 Bearer 凭证 | `app/core/config.py` |
 | `QUERY_REWRITE_ENABLED` | `false` | 改写总开关；关闭时零 HTTP 调用 | `app/core/config.py` |
 | `QUERY_REWRITE_URL` | `""` | OpenAI 兼容基址，拼 `/chat/completions` | `app/core/config.py` |

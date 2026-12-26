@@ -23,6 +23,13 @@ invariant now fails on IntegrityError instead of passing silently (review
 from __future__ import annotations
 
 import os
+import tempfile
+from pathlib import Path
+
+from app.core import runtime_config
+
+_settings_dir = tempfile.TemporaryDirectory()
+runtime_config.PATH = Path(_settings_dir.name) / 'runtime.json'
 
 # The unit suite must not inherit the developer's runtime switches or log paths:
 #
@@ -45,6 +52,14 @@ os.environ["HEALTH_PROBE_ON_STARTUP"] = "false"
 # File logging and retention must not inherit production destinations/policies.
 os.environ["LOG_FILE"] = ""
 os.environ["CLEANUP_AUTO_ENABLED"] = "false"
+# Inference consumers use synthetic service settings, never the host deployment.
+# The configuration tests explicitly clear these to exercise unconfigured installs.
+os.environ.update(
+    EMBEDDING_URL="http://vectors.test", EMBEDDING_MODEL="test-vector", EMBEDDING_DIMENSION="384",
+    RERANK_URL="http://rank.test", RERANK_MODEL="test-ranker", RERANK_ENABLED="true",
+    EMBEDDING_API_KEY="", RERANK_API_KEY="",
+    EMBEDDING_PROVIDERS="[]", EMBEDDING_PROVIDER="", RERANK_PROVIDERS="[]", RERANK_PROVIDER="",
+)
 
 import pytest
 import sqlalchemy

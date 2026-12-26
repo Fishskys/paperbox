@@ -1,7 +1,6 @@
 """OpenSearch index mapping for the chunk index (MVP-SPEC section 7).
 
-Only dense vectors are used: ``embedding`` is a ``knn_vector`` with 1024
-dimensions backed by Lucene HNSW / L2, matching ``intfloat/multilingual-e5-large``.
+When a vector width is configured, ``embedding`` uses Lucene HNSW / L2.
 The index is created once; the read/write alias ``paper_chunks_current`` is
 retargeted at it, so reindexing can build a new physical index without touching
 clients (plan sections 9/15/24).
@@ -138,6 +137,8 @@ def build_mapping() -> dict:
         "parser_version": {"type": "keyword"},
         "created_at": {"type": "date"},
     }
+    if settings.embedding_dimension is None:
+        del properties["embedding"]
     # Metadata snapshot: these are what POST /api/search filters read.
     properties.update(
         {

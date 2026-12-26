@@ -27,6 +27,7 @@ from app.api import health as health_api
 from app.api import consistency as consistency_api
 from app.api import metadata as metadata_api
 from app.api import maintenance as maintenance_api
+from app.api import runtime_settings as runtime_settings_api
 from app.api import cleanup as cleanup_api
 from app.api import observability as observability_api
 from app.api import papers as papers_api
@@ -319,6 +320,7 @@ app.include_router(figures_api.router)
 app.include_router(papers_api.router)
 app.include_router(metadata_api.router)
 app.include_router(maintenance_api.router)
+app.include_router(runtime_settings_api.router)
 app.include_router(cleanup_api.router)
 app.include_router(observability_api.router)
 app.include_router(search_api.router)

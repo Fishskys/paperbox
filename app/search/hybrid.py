@@ -591,8 +591,7 @@ def _semantic_clause(
     query_vector: list[float] | None = None,
 ) -> dict[str, Any]:
     # ``query_vector`` lets one request embed its query once and share it
-    # across the search and the paper-count calls (review 2026-10-05, P2-7;
-    # the embedding container serializes inference behind one FIFO).
+    # across the search and the paper-count calls.
     try:
         vector = query_vector if query_vector is not None else embed_text(query)
     except EmbeddingError as exc:

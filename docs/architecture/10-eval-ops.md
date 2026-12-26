@@ -27,7 +27,7 @@ uv run --frozen --group benchmark python -m scripts.benchmark_search_indexes "$S
 - Faiss IVF-SQ8 建库用 4 线程，查询用单线程。从 256 个分区中逐档增加探测数。`-fp32` 对候选分块按原始向量重算 L2，不会补回未入选的候选。向量 `common / expected` 以 FP32 全扫描为参照，`os_common` 为 OpenSearch 在同一参照上的单轮交集数。
 - 两路都先取 100 个分块，不足 10 篇时扩大候选集直到取满或耗尽。默认两轮，延迟含论文去重；`returned` 为总返回篇次。峰值 RSS 是所在进程的累计高水位，不含独立的系统文件缓存。`index_mib` 只计索引本体，不含映射和回读所需原始向量。
 
-**实测样本（2026-12-23）**：6,522 篇、165,075 个分块，未归一化的 1,024 维 E5。60 条查询，OpenSearch 使用 doc values 单轮，本地两轮。仅测论文 ID，非 API 端到端。30 个标注论文 ID 均不在快照中，不能据此判定人工相关性。
+**实测样本（2026-12-23）**：6,522 篇、165,075 个分块，向量未归一化。60 条查询，OpenSearch 使用 doc values 单轮，本地两轮。仅测论文 ID，非 API 端到端。30 个标注论文 ID 均不在快照中，不能据此判定人工相关性。
 
 | 检索 | P50 / P95 (ms) | 对照论文 Top 10 重合率 |
 |---|---:|---:|
@@ -61,7 +61,7 @@ uv run --frozen --group benchmark python -m scripts.benchmark_search_indexes "$S
 
 - 评测**不跑在应用进程里**：`scripts/eval.py` 是独立客户端，只发 `POST /api/search`（`scripts/eval.py`）。
 - 单元测试**不碰真机**：pytest 全程不连 PostgreSQL/OpenSearch/MinIO，真机验证只放 `scripts/`（`tests/conftest.py`）。
-- 根 `docker-compose.yml` 只打包**应用**，依赖在 `infra/docker-compose.yml`（两份 compose 明确分离，`docker-compose.yml`、`infra/docker-compose.yml`）：postgres / opensearch / minio / embedding 四个常驻，docling 由 `--profile local-docling` 控制（默认不起，生产上跑在 NAS 上，两份 compose 的 healthcheck 都探容器内的 5001 端口、要求 `/health` 返回 200）。
+- 根 `docker-compose.yml` 只打包**应用**，依赖在 `infra/docker-compose.yml`（两份 compose 明确分离，`docker-compose.yml`、`infra/docker-compose.yml`）：postgres / opensearch / minio 三个常驻，docling 由 `--profile local-docling` 控制（默认不起，生产上跑在 NAS 上，两份 compose 的 healthcheck 都探容器内的 5001 端口、要求 `/health` 返回 200）。
 - 不自动删数据：`create_index.py` 只切别名、旧索引保留供回滚（`scripts/create_index.py`）；维度不同的迁移直接在**建任何索引之前**拒绝；`purge_deleted.py` 默认**只**清索引文档与对象、保留 PostgreSQL 行，只有显式 `--hard` 才删 PG 行（`scripts/purge_deleted.py`）。
 
 ## 2. 关键文件与函数（文件 → 函数/类 → 作用）
@@ -229,8 +229,8 @@ create_index.py: ensure_index → _reindex(wait_for_completion=false) → wait_f
 | `POSTGRES_DSN` | `postgresql+psycopg://…@127.0.0.1:5432/paperbox` | 权威 DSN，覆盖 `POSTGRES_*` 分项 | `.env.example` |
 | `OPENSEARCH_URL` / `OPENSEARCH_INDEX` / `OPENSEARCH_ALIAS` | `http://127.0.0.1:9200` / `paper_chunks_v3` / `paper_chunks_current` | 索引与别名（读写走别名） | `.env.example` |
 | `MINIO_ENDPOINT` / `MINIO_BUCKET` | `127.0.0.1:9000` / `paperbox` | 原件存储 | `.env.example` |
-| `EMBEDDING_URL` / `EMBEDDING_TEXTS_PER_REQUEST` | `http://127.0.0.1:8090` / `16` | 客户端每次发送的文本数不得超过 `MAX_INPUTS_PER_REQUEST` | `.env.example` |
-| `RERANK_MODEL` / `RERANK_TIMEOUT` / `RERANK_CANDIDATES` | `hindsight-ai/hs-rerank-1` / `60` / `5` | 精排模型、超时秒数、候选倍数 | `.env.example` |
+| `EMBEDDING_URL` / `EMBEDDING_TEXTS_PER_REQUEST` | 空 / `16` | 客户端每次发送的文本数不得超过外部服务限制 | `.env.example` |
+| `RERANK_MODEL` / `RERANK_TIMEOUT` / `RERANK_CANDIDATES` | 空 / `60` / `5` | 精排模型、超时秒数、候选倍数 | `.env.example` |
 | `RRF_KEYWORD_WEIGHT` / `RRF_SEMANTIC_WEIGHT` | `1.0` / `1.0` | RRF 融合权重（sweep 结论：保留等权） | `.env.example`、[project.md](../progress/project.md) |
 | `QUERY_REWRITE_*` | `false` / 空 / `512` / `300` / `10` | 服务端查询改写（含 CJK 才改写） | `.env.example` |
 | `SEARCH_LOG_ENABLED` / `SEARCH_LOG_RESULTS_LIMIT` | `true` / `20` | 检索日志（评测调用同样落库） | `.env.example`、[project.md](../progress/project.md) |
@@ -243,10 +243,8 @@ create_index.py: ensure_index → _reindex(wait_for_completion=false) → wait_f
 | `POSTGRES_DATA_DIR` | `./data/postgres` | PG 数据卷挂载 | `infra/docker-compose.yml` |
 | `OPENSEARCH_DATA_DIR` | `./data/opensearch` | OpenSearch 数据卷 | `infra/docker-compose.yml` |
 | `MINIO_DATA_DIR` | `./data/minio` | MinIO 数据卷 | `infra/docker-compose.yml` |
-| `EMBEDDING_MODELS_DIR` | `./data/embedding-models` | 模型缓存卷（`FASTEMBED_CACHE_PATH=/models`） | `infra/docker-compose.yml`, 90` |
 | `PAPERBOX_BIND_IP` | `0.0.0.0` | 依赖端口绑定地址；服务器可设 `127.0.0.1` | `infra/docker-compose.yml`, 52, 70-71, 102` |
 | `POSTGRES_PASSWORD` / `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | 必填 | 凭据 | `infra/.env.example` |
-| `ORT_THREADS` / `MAX_INPUTS_PER_REQUEST` | `4` / `128` | 推理线程数、嵌入 HTTP 请求输入条数上限 | `infra/.env.example` |
 | `OPENSEARCH_ADMIN_PASSWORD` | `ChangeMe-Initial-Admin-2026!` | 安全插件关闭时**不参与校验**，仅防明文进仓库 | `infra/docker-compose.yml` |
 
 **脚本级环境变量**
@@ -279,7 +277,7 @@ create_index.py: ensure_index → _reindex(wait_for_completion=false) → wait_f
 | `tests/test_bulk_ingest_dir.py` | 客户端纯函数：`.pdf` 预筛（含隐藏/临时后缀）、`**` glob、遍历与 `--limit`、清单拆分与相对/绝对路径、`Retry-After` 优先与封顶、退避增长与抖动、`--resume` 往返、计数、控制台按 `error_code` 分组、`--dry-run` 不发请求、root/limit 用法错误（`test_bulk_ingest_dir.py`） |
 | `tests/conftest.py` | 内存 SQLite 会话（`sqlite+pysqlite:///:memory:`）；四个部分唯一索引已用 `sqlite_where` 重建、在单测里真实生效（`conftest.py` 的说明与 `_sqlite_table` 的重建循环）——这是“单测不碰真机”的落地方式 |
 | `tests/test_consistency.py` | 三端对账：缺失对象/孤儿对象/缺失索引/缺失 chunk/孤儿文档/删除残留/坏 store（一个挂了另两个照样答）/未传 client |
-| `tests/test_index_snapshot.py` | 索引映射与 chunk 文档形状：新字段类型、tag 按 kind 分列、`identifiers` 形状、`embedding` 仍是 1024 维 knn |
+| `tests/test_index_snapshot.py` | 索引映射与 chunk 文档形状：新字段类型、tag 按 kind 分列、`identifiers` 形状、`embedding` 维度按配置生成 |
 | `tests/test_refresh_index_metadata.py` | 快照刷新：每 chunk 一条 partial update（不含 embedding/text）、先 mapping 后文档、跳过软删与无 chunk 论文、`--dry-run`/`--paper-id`/`--no-mapping`、SQL 选择列覆盖 ORDER BY 列 |
 | `tests/test_paper_list_filters.py` | `GET /api/papers` 过滤（venue/年份区间/paper_type/tag）+ `PaperOut` 新列序列化 |
 | `tests/test_purge_deleted.py` | `purge_deleted.py`：默认只对账不删 PG 行、`--hard` 逐表删净 |
@@ -311,7 +309,7 @@ SRW 没有 PG join、没有 EN/ZH 分组、没有 per-query 明细，粒度也�
 | 查询集 | `paperbox-{all-60,en-50,zh-10}` | 从 `evals/queries.jsonl` 1:1 导入 |
 | 判定集 | `paperbox-labels-{all,en,zh}` | 从 `evals/labels.jsonl` 1:1 导入（论文级 grade 1\|2） |
 | 检索配置 | `paperbox-bm25`（title^2+abstract+text）/ `paperbox-knn`（`neural` 走远程模型）/ `paperbox-hybrid-plain`（无管道）/ `paperbox-hybrid-minmax`（管道 `paperbox-norm-minmax`）/ `paperbox-hybrid-rrf60`（管道 `paperbox-rrf60`，`rank_constant=60`） | 应用侧的 hybrid 是**应用里算的 RRF**，SRW 复现不了，只能用 OS 原生管道作近似 |
-| 远程模型 | connector `paperbox-fastembed-e5` + 模型 `paperbox-e5-local` | 转发本机 fastembed `/v1/embeddings`，OS 内不加载模型、不动 1GB 堆 |
+| 远程模型 | 外部向量连接器 | 转发外部 `/v1/embeddings`，OpenSearch 不加载模型 |
 
 - `scripts/srw_setup.py build|status|cleanup`：幂等建房。`cleanup` 只删 manifest 登记过的对象（`--with-model`/`--with-index` 才动模型/索引）。
 - `scripts/srw_experiments.py run [--optimizer]|collect|compare`：跑实验 → 聚合到 `evals/report-srw.json|md` → 与生产基线对撞（`--baseline`）。
@@ -356,9 +354,7 @@ en 的权重曲线（`l2 + arithmetic_mean`，`[词法, 语义]`）：
 
 ### 9.4 跑之前必须满足的前提（都是踩出来的）
 
-1. **推理队列要够深**：`INFERENCE_QUEUE_DEPTH` 现为 512（按单次交互检索定得太浅时，参数扫描一次几百个并发神经检索
- 瞬间打满 → `/info` 的 `rejected` 累计到 10141、SRW 变体 90% 报 `inference queue full (depth=32, workers=1)`；
- **放远端连接池完全没用，瓶颈在这条队列**；实测扫描期峰值 `waiting=38`，`rejected` 归零，三集合 660/3300/3960 变体零 ERROR）。定值规矩见 `04-embedding.md` [#4](04-embedding.md#4-调用链从入口到落地逐跳带函数名)b。
+1. OpenSearch 必须能访问外部向量服务。如地址与应用不同，设置 `SRW_EMBEDDING_URL`（不含 `/v1`）。该评测连接器仅支持免鉴权端点。
 2. **ml-commons 两个设置**：`trusted_connector_endpoints_regex` 追加本机域（**整列表替换语义**，脚本先读当前生效值再追加，别手写列表）、`connector.private_ip_enabled=true`。
 3. **connector 要有 `client_config`**：默认 `max_connection=30 / read_timeout=30 / max_retry_times=0`；改它必须**先退服模型**（否则 400 `models are still using this connector`）。`description` 只能 ASCII、`credential` 不能为空。
 4. **创建调用是 PUT**（`query_sets` 的采样变体才是 POST，缺 `ubi_queries` 会 409；其余 POST → 405）；**被实验引用的对象删不掉**，所以 setup 是"同名复用"，重建要先 `cleanup`（先删实验再删对象）。
