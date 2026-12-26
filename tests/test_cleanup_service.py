@@ -236,6 +236,20 @@ def test_cache_protects_versioned_buckets_and_active_papers(db_session):
     assert service.report(db_session, apply.id)["skipped"] == 1 and store.objects
 
 
+def test_index_claim_without_embedding_requires_paper_chunk_mapping(db_session):
+    client = Client()
+    client.add('empty')
+    fields = client.data['empty']['mappings']['properties']
+    del fields['embedding']
+    registry = cleanup_indices.IndexRegistry(db_session, client)
+    assert not registry.snapshot('empty')['compatible']
+    fields.update(chunk_id={'type': 'keyword'}, text={'type': 'text'}, chunk_index={'type': 'integer'},
+                  embedding_model={'type': 'keyword'}, embedding_dimension={'type': 'integer'})
+    assert registry.snapshot('empty')['compatible']
+    fields['embedding'] = {'type': 'text'}
+    assert not registry.snapshot('empty')['compatible']
+
+
 def test_index_deletion_requires_claim_no_alias_and_other_rollback(db_session):
     client = Client()
     client.add("custom-archive")

@@ -1,4 +1,5 @@
 """First install only. Run inside the API image, before starting the worker."""
+import logging
 import subprocess
 import sys
 import time
@@ -27,6 +28,8 @@ def wait_for_storage():
 
 
 if __name__ == '__main__':
+    logging.getLogger('opensearch').setLevel(logging.ERROR)
+    print('Waiting for PostgreSQL and OpenSearch (up to 10 minutes)...', flush=True)
     targets = alias_targets(wait_for_storage())
     if targets and targets != [INDEX]:
         raise SystemExit('Existing search alias points elsewhere. Refusing to retarget it.')

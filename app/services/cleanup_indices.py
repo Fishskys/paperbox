@@ -35,7 +35,16 @@ class IndexRegistry:
         if not cluster or not uuid:
             raise ValueError("cannot verify cluster and index identity")
         fields = info.get("mappings", {}).get("properties", {})
-        compatible = fields.get("paper_id", {}).get("type") == "keyword" and fields.get("embedding", {}).get("type") == "knn_vector"
+        # Before a provider is configured there is no vector field; require the chunk signature instead.
+        text_only = 'embedding' not in fields and all(
+            fields.get(key, {}).get('type') == kind for key, kind in {
+                'chunk_id': 'keyword', 'text': 'text', 'chunk_index': 'integer',
+                'embedding_model': 'keyword', 'embedding_dimension': 'integer',
+            }.items()
+        )
+        compatible = fields.get('paper_id', {}).get('type') == 'keyword' and (
+            fields.get('embedding', {}).get('type') == 'knn_vector' or text_only
+        )
         row = self.session.get(ManagedSearchIndex, name)
         owned = bool(row and row.index_uuid == uuid and row.cluster_uuid == cluster)
         aliases = sorted(info.get("aliases", {}))
