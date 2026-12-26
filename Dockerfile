@@ -39,7 +39,9 @@ EXPOSE 8077
 
 # Only runtime directories are writable; leave the application and locked environment root-owned.
 RUN useradd --create-home --uid 10001 paperbox && install -d -o paperbox -g paperbox /srv/data /srv/data/settings /srv/logs /srv/logs/app
+RUN find app scripts migrations alembic.ini ! -perm -004 -exec chmod a+rX {} +
 USER paperbox
+RUN .venv/bin/python -c 'import app.main, scripts.healthcheck'
 
 # 监听地址/端口走 PAPER_API_HOST / PAPER_API_PORT（与 app/core/config.py 的字段同名），
 # 便于 compose/命令行覆盖；exec 保证信号能直达 uvicorn。

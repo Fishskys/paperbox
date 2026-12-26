@@ -851,6 +851,8 @@ upsert 成 `source=env` 的 admin 行；也可以直接用 `uv run python script
 
 ## 单机安装包
 
+API 镜像构建时以运行用户导入应用及健康检查脚本，确认源码在镜像内可读，不改变宿主机权限。
+
 在新目录解压后执行 `./paperbox init` 和 `./paperbox start`。首次启动校验并载入镜像、启动三个存储依赖，等待数据库和检索服务就绪，执行迁移、创建索引和检索管道，随后启动 API 和 WebUI。初始化失败可修复原因后重新 `start`。已初始化的库跳过建表建索引。默认只发布两个回环端口，鉴权沿用应用默认策略。
 
 - `deploy/.env` 只需关注 `PB_WEB_PORT`、`PB_API_PORT`、`PB_TZ`；镜像可按模板覆盖。`deploy/advanced.env` 可填应用配置，容器内部地址与存储凭证由编排管理。变更后用 `stop`、`start` 重建容器。
