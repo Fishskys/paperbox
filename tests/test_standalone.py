@@ -34,8 +34,10 @@ def cli(tmp_path):
     docker.write_text('''#!/bin/bash
 echo "$*" >> ../calls
 case "$*" in
-  *' port api '*) echo 127.0.0.1:8077 ;;
-  *' port webui '*) echo 127.0.0.1:8089 ;;
+  *'service=api') echo api ;;
+  *'service=webui') echo webui ;;
+  'port api '*) echo 127.0.0.1:8077 ;;
+  'port webui '*) echo 127.0.0.1:8089 ;;
   *' run '*) exit "${BOOT_EXIT:-0}" ;;
   *pg_dump*) echo database ;;
   *pg_restore*) grep -q database ;;

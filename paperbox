@@ -62,6 +62,9 @@ fi
 files=(-f compose.yaml)
 if [[ -e .state/onnx ]]; then files+=(-f onnx.yaml); fi
 dc() { "${compose[@]}" -p "$project" "${files[@]}" "$@"; }
+service_id() {
+  "$engine" ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"
+}
 port() {
   local value
   value=$(sed -n "s/^$1=//p" .env)
@@ -89,7 +92,9 @@ check() {
     if awk -v port="$(printf '%04X' "$number")" '$4=="0A" && $2 ~ ":"port"$" {found=1} END{exit !found}' /proc/net/tcp /proc/net/tcp6; then
       local internal=8077
       [[ $service == api ]] || internal=80
-      dc port "$service" "$internal" 2>/dev/null | grep -q ":$number$" || die "Port $number already used. Edit deploy/.env."
+      local owner
+      owner=$(service_id "$service")
+      [[ -n $owner ]] && "$engine" port "$owner" "$internal" 2>/dev/null | grep -q ":$number$" || die "Port $number already used. Edit deploy/.env."
     fi
   done
   echo "Host and Compose OK ($engine, $project)"
@@ -244,7 +249,7 @@ case $1 in
     cp .env advanced.env .state/identity .state/installed "$dest/"
     echo "Configuration backup: deploy/$dest"
     for service in api webui; do
-      id=$(dc ps -q "$service")
+      id=$(service_id "$service")
       image=$("$engine" inspect --format '{{.Image}}' "$id")
       tag="localhost/paperbox/$project-$service:rollback-$old"
       "$engine" tag "$image" "$tag"
