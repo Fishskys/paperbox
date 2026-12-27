@@ -4,9 +4,29 @@
 
 paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与元数据能力，提供 REST API、可选 MCP 和独立启停的 WebUI。亮点：① 五种导入入口（URL/单文件/批量/目录/zip），自动解析、切块、向量化、建索引；② 混合检索：关键词与向量双路融合、交叉编码器精排，按论文聚合并附证据块；③ 元数据三层模型 + 标识符去重，可合并、修正与回滚；④ 可运维：导入进度、失败归因、三端对账与快照备份。
 
+> [!CAUTION]
+> $\color{red}{\text{Paperbox 0.11.0 起弃用 MinIO，0.10.0 及更早版本升级前请确认存储位置。}}$
+>
+> [MinIO 上游仓库](https://github.com/minio/minio)已于 2026 年 4 月 25 日归档并转为只读。为降低长期维护风险，减少单机部署需要管理的服务，Paperbox 新安装默认使用本地文件系统，旧部署仍可暂时使用 MinIO。
+>
+> **迁移适用范围**：使用 MinIO 的 `0.10.0` 及更早版本论文库，升级到 `0.11.0` 并准备切换本地存储时，请按[文件存储迁移](UPGRADING.md#文件存储迁移)复制、停写并校验，再切换后端。更早版本还须依次完成[升级指引](UPGRADING.md)中的版本迁移。**升级不会自动复制文件，校验前不要删除原桶或直接复用 MinIO 数据目录。** 新建论文库无需迁移。
+
 ## 2. 单机安装（新建独立论文库）
 
-默认使用文件系统保存 PDF 和解析产物。单机包挂载独立 `files` 卷，源码部署默认使用 `data/storage`。文件需单独备份。已有 MinIO 数据请先阅读[迁移说明](UPGRADING.md#文件存储迁移)。
+### 安装内容
+
+`./paperbox init` 创建配置和实例凭证。首次执行 `./paperbox start` 时，系统拉取或从离线包加载镜像，初始化数据库和检索索引，默认启动以下四个容器：
+
+| 服务 | 用途 | 默认访问方式 |
+|---|---|---|
+| Paperbox WebUI（Nginx） | 网页工作台和 API 反向代理 | `127.0.0.1:8089` |
+| Paperbox API | 导入、PDF 解析、检索和后台任务 | `127.0.0.1:8077` |
+| PostgreSQL 15.2 | 论文元数据、任务和业务记录 | 仅容器内网 |
+| OpenSearch 3.6.0 | 全文与向量索引 | 仅容器内网 |
+
+初始化时可选装 `local-onnx`。选择后需联网并安装 Git，脚本会拉取独立仓库，启动时构建推理容器并创建模型缓存卷。默认不安装推理服务、MinIO 或 Docling 服务。Bash 和容器引擎需自行安装。
+
+### 安装步骤
 
 准备 Linux、Bash、Docker Compose v2 或 Podman + podman-compose。建议 16 GB 内存。离线安装使用含 `deploy/images.tar` 的同架构安装包。在线包依赖已发布的 GHCR 镜像；源码部署可先运行 `bash scripts/build_images.sh`。制作方式见[用户手册](UserManual.md#单机安装包)。
 
@@ -18,6 +38,19 @@ paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与
 访问 <http://127.0.0.1:8089>，API 在 `127.0.0.1:8077`。已有服务占用端口时，先改 `deploy/.env`。模型配置可以留空。安装后在「系统管理 → 系统配置」管理模型、检索、导入与运维参数，向量维度可自动检测。详见[用户手册](UserManual.md)。已有论文库按[升级指引](UPGRADING.md)维护。
 
 `./paperbox doctor` 检查运行状态，`./paperbox logs api` 查看日志，`./paperbox stop` 停止服务并保留数据卷。不要删除 `deploy/.state`，其中包含卷归属和访问凭证。
+
+### PDF 原件和解析产物存在哪里？
+
+文件保存在运行 API 的机器上。下表使用默认桶名 `paperbox`；自定义桶名时，最后一级目录以 `MINIO_BUCKET` 为准。
+
+| 部署方式 | 默认位置 |
+|---|---|
+| Linux，直接运行源码 | 项目根目录下的 `data/storage/paperbox/` |
+| Windows，直接运行源码 | 项目根目录下的 `data\storage\paperbox\` |
+| Linux，Docker 或 Podman 单机包 | `files` 卷内的 `paperbox/`，对应 API 容器内的 `/srv/data/storage/paperbox/`。用 `docker volume ls` 找到本实例的 `<项目名>_files`，再用 `docker volume inspect <卷名>` 查看 `Mountpoint`。Podman 将命令中的 `docker` 换成 `podman`。 |
+| Windows，WSL 2 中使用 Docker Desktop 运行 Linux 单机包 | 在 Docker Desktop 的 **Volumes** 中打开 `<项目名>_files`，查看 `paperbox/`。卷位于 Docker 管理的 Linux 环境内，不在 Windows 安装目录中。 |
+
+源码运行时可用 `STORAGE_LOCAL_PATH` 指定桶目录的父目录。单机包还会创建 `database`、`search` 和 `settings` 卷，分别保存数据库、索引和运行配置。**`./paperbox backup` 不含原件和解析产物，请另行备份整个存储目录或 `files` 卷。**
 
 ## 3. 源码开发
 
