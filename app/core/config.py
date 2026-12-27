@@ -10,6 +10,7 @@ allowed by the host firewall (see ``.env.example``).
 from __future__ import annotations
 
 import os
+import sys
 import tempfile
 import time
 from functools import lru_cache
@@ -37,6 +38,15 @@ from app.core import runtime_config
 from app.core.inference import EmbeddingProvider, Provider, select_provider
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _default_storage_path() -> Path:
+    if sys.platform == 'win32':
+        base = Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local')
+    else:
+        base = Path.home() / '.local' / 'share'
+    return base / 'paperbox' / 'storage'
+
 
 #: Accepted values of ``PARSER_BACKEND``. ``docling`` is the new primary backend,
 #: ``pypdf`` the degradation backend (and the default until the acceptance run).
@@ -132,7 +142,7 @@ class Settings(BaseSettings):
     opensearch_alias: str = Field(default="paper_chunks_current", alias="OPENSEARCH_ALIAS")
 
     storage_backend: Literal['local', 'minio'] | None = Field(default=None, alias='STORAGE_BACKEND')
-    storage_local_path: Path = Field(default=REPO_ROOT / 'data/storage', alias='STORAGE_LOCAL_PATH')
+    storage_local_path: Path = Field(default_factory=_default_storage_path, alias='STORAGE_LOCAL_PATH')
 
     @property
     def local_storage(self) -> bool:

@@ -41,14 +41,14 @@ paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与
 
 ### PDF 原件和解析产物存在哪里？
 
-文件保存在运行 API 的机器上。下表使用默认桶名 `paperbox`；自定义桶名时，最后一级目录以 `MINIO_BUCKET` 为准。
+文件保存在运行 API 的机器上，源码部署默认使用 **API 运行账户** 的用户数据目录。下表列出存储根目录，原件和解析产物存入根目录下以 `MINIO_BUCKET` 命名的子目录（默认 `paperbox`）。
 
 | 部署方式 | 默认位置 |
 |---|---|
-| Linux，直接运行源码 | 项目根目录下的 `data/storage/paperbox/` |
-| Windows，直接运行源码 | 项目根目录下的 `data\storage\paperbox\` |
-| Linux，Docker 或 Podman 单机包 | `files` 卷内的 `paperbox/`，对应 API 容器内的 `/srv/data/storage/paperbox/`。用 `docker volume ls` 找到本实例的 `<项目名>_files`，再用 `docker volume inspect <卷名>` 查看 `Mountpoint`。Podman 将命令中的 `docker` 换成 `podman`。 |
-| Windows，WSL 2 中使用 Docker Desktop 运行 Linux 单机包 | 在 Docker Desktop 的 **Volumes** 中打开 `<项目名>_files`，查看 `paperbox/`。卷位于 Docker 管理的 Linux 环境内，不在 Windows 安装目录中。 |
+| Linux，直接运行源码 | `~/.local/share/paperbox/storage/` |
+| Windows，直接运行源码 | `%LOCALAPPDATA%\paperbox\storage\`（未设置 `LOCALAPPDATA` 时使用 `%USERPROFILE%\AppData\Local\paperbox\storage\`） |
+| Linux，Docker 或 Podman 单机包 | `files` 卷，对应 API 容器内的 `/srv/data/storage/`。用 `docker volume ls` 找到本实例的 `<项目名>_files`，再用 `docker volume inspect <卷名>` 查看 `Mountpoint`。Podman 将命令中的 `docker` 换成 `podman`。 |
+| Windows，WSL 2 中使用 Docker Desktop 运行 Linux 单机包 | 在 Docker Desktop 的 **Volumes** 中打开 `<项目名>_files`。卷位于 Docker 管理的 Linux 环境内，不在 Windows 安装目录中。 |
 
 源码运行时可用 `STORAGE_LOCAL_PATH` 指定桶目录的父目录。单机包还会创建 `database`、`search` 和 `settings` 卷，分别保存数据库、索引和运行配置。**`./paperbox backup` 不含原件和解析产物，请另行备份整个存储目录或 `files` 卷。**
 

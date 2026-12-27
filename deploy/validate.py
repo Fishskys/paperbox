@@ -15,9 +15,9 @@ def main():
         if os.environ.get('STORAGE_BACKEND') == 'local':
             if not getattr(settings, 'local_storage', False):
                 raise SystemExit('API image does not support filesystem storage. Rebuild it before starting.')
-            from app.services.local_files import LocalFiles
-
-            LocalFiles(settings.storage_local_path).check(settings.minio_bucket)
+            root = settings.storage_local_path
+            if not root.is_dir() or not os.access(root, os.R_OK | os.W_OK | os.X_OK):
+                raise SystemExit('Storage volume is missing or inaccessible to the API user.')
         if not os.access(PATH.parent, os.W_OK):
             raise SystemExit('Settings volume is not writable by the API user.')
         if settings.rerank_enabled and not (settings.rerank_model and settings.rerank_url):

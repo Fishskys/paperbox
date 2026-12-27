@@ -106,7 +106,7 @@ uv run python scripts/healthcheck.py
 | `OPENSEARCH_INDEX` | 物理索引名 | `paper_chunks_v3` | 换分词器/向量维度时必须新建索引再切别名 |
 | `OPENSEARCH_ALIAS` | 读写别名 | `paper_chunks_current` | 应用只读写别名，索引重建对调用方无感 |
 | `STORAGE_BACKEND` | 文件后端 | `local` | `minio` 用于旧实例，以下连接参数仅该模式需要 |
-| `STORAGE_LOCAL_PATH` | 持久目录 | `data/storage` | 容器使用 `files` 卷，原生部署可设置绝对路径 |
+| `STORAGE_LOCAL_PATH` | 持久目录 | Linux `~/.local/share/paperbox/storage`；Windows `%LOCALAPPDATA%\paperbox\storage` | 指向桶的父目录。容器使用 `files` 卷，挂载到 `/srv/data/storage` |
 | `MINIO_ENDPOINT` | 对象存储地址 | `127.0.0.1:9000` | `host:port`，**不带** `http://` |
 | `MINIO_ACCESS_KEY` | 对象存储用户名 | `paperbox` | **必须与 `infra/.env` 的 `MINIO_ROOT_USER` 相同** |
 | `MINIO_SECRET_KEY` | 对象存储口令 | `change-me-minio` | **必须与 `infra/.env` 的 `MINIO_ROOT_PASSWORD` 相同** |

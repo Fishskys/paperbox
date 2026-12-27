@@ -4,7 +4,7 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
 版本号遵循 [语义化版本 SemVer](https://semver.org/lang/zh-CN/)。
 
-## [0.11.0] - 未发布
+## [0.11.0]
 
 ### Added
 
@@ -17,7 +17,7 @@
 
 ### Changed
 
-- **存储**：新安装默认将 PDF 原件和解析产物写入本地文件系统，源码默认目录为 `data/storage`，容器使用 `files` 卷。MinIO 仅供已有部署兼容使用。
+- **存储**：新安装默认将 PDF 原件和解析产物写入本地文件系统。源码部署默认使用 Linux 的 `~/.local/share/paperbox/storage` 或 Windows 的 `%LOCALAPPDATA%\paperbox\storage`，容器使用 `files` 卷。MinIO 仅供已有部署兼容使用。
 - **模型接入**：推理服务独立为 `local-onnx`，可在安装时选择拉取并一起编排，也可后续接入外部服务。Paperbox 不预设模型或向量维度；客户端控制每次发送的文本数，服务端负责输入上限、线程与 Token 预算组批。
 - **健康检查**：启动检查、`/health`、命令行和数据与日志页移除存储探测及内存采集。向量和精排服务为可选依赖，异常单独显示，不触发整体降级。
 - **下载原文**：API 和 WebUI 默认以 DOI 命名 PDF，将 `/` 替换为 `_`。无 DOI 时依次使用论文标题、原文件名和通用文件名，兼容中文并限制文件名长度。

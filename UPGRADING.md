@@ -13,10 +13,12 @@
 
 新安装使用 `local`，文件在 `STORAGE_LOCAL_PATH` 下按桶名和原对象键保存。已有 `MINIO_ENDPOINT` 或 MinIO 凭据且未指定后端的源码部署仍使用 MinIO。旧安装包保留原 `.state/identity` 和 `objects` 卷，使用 `legacy-minio.yaml`，离线升级需保留原 MinIO 镜像。不要手改身份文件或复用 MinIO 数据目录。
 
-源码部署按以下步骤迁移当前桶的可见对象（不迁移历史版本、策略或未完成的分段上传）：
+源码部署默认使用运行 API 的账户的用户数据目录。若文件已在项目下的 `data/storage`，升级前将 `STORAGE_LOCAL_PATH` 显式设为该目录的绝对路径即可继续使用，程序不会自动搬迁文件。已有自定义路径的部署无需修改。
 
-1. 保留源连接参数，选用空的私有持久目录。执行 `uv run --locked python -m scripts.migrate_storage data/storage`；中断后仅可在同一迁移目录用 `--resume` 续传。
-2. 排空队列，停止所有写入端，执行 `uv run --locked python -m scripts.migrate_storage data/storage --verify`。核对键集合、源 ETag、修改时间、大小及目标 SHA-256。若源已变动，保持旧配置并重新复制到新目录。
+以下命令仅适用于从 MinIO 迁移当前桶的可见对象（不迁移历史版本、策略或未完成的分段上传）。示例为 Linux，Windows PowerShell 请把目标路径换为 `"$env:LOCALAPPDATA\paperbox\storage"`。使用与 API 相同的系统账户执行。
+
+1. 保留源连接参数，选用空的私有持久目录。执行 `uv run --locked python -m scripts.migrate_storage ~/.local/share/paperbox/storage`；中断后仅可在同一迁移目录用 `--resume` 续传。
+2. 排空队列，停止所有写入端，执行 `uv run --locked python -m scripts.migrate_storage ~/.local/share/paperbox/storage --verify`。核对键集合、源 ETag、修改时间、大小及目标 SHA-256。若源已变动，保持旧配置并重新复制到新目录。
 3. 校验通过后设置 `STORAGE_BACKEND=local`，自定义路径用 `STORAGE_LOCAL_PATH` 指向桶的父目录，保持 `MINIO_BUCKET` 不变。重启 API，抽查 PDF 下载和解析缓存，`/health` 不再探测存储。无需重建索引。
 4. 保留原桶。在新端尚未写入时，可切回 `STORAGE_BACKEND=minio` 后重启；已有新增或删除时必须先对账并同步差异。
 

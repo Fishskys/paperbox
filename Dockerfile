@@ -18,6 +18,7 @@ ENV JAVA_HOME=/opt/java/openjdk \
 COPY --from=ghcr.io/astral-sh/uv:0.12.17 /uv /uvx /usr/local/bin/
 
 ENV PYTHONUNBUFFERED=1 \
+    STORAGE_LOCAL_PATH=/srv/data/storage \
     PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \

@@ -19,7 +19,7 @@
 做：
 
 - PostgreSQL 是元数据和图片账本的事实源，模型定义见 `app/db/models.py`，连接由 `app/db/session.py` 管理；
-- 文件后端默认 `local`，保留 `minio` 接入。`STORAGE_LOCAL_PATH/<bucket>/<key>` 存原文、上传暂存、正文缓存与图片，隐藏的 `.pb-*` 伴随文件保存类型、元数据及摘要。客户端仅通过 API 读取。健康字段为 `storage`（旧后端为 `minio`），对账字段 `objects_minio` 为兼容保留。见[存储迁移](../../UPGRADING.md#文件存储迁移)。
+- 文件后端默认 `local`，保留 `minio` 接入。源码部署默认使用 API 运行账户的用户数据目录，容器使用 `files` 卷。`STORAGE_LOCAL_PATH/<bucket>/<key>` 存原文、上传暂存、正文缓存与图片，隐藏的 `.pb-*` 伴随文件保存类型、元数据及摘要。客户端仅通过 API 读取。`/health` 不探测存储，对账字段 `objects_minio` 为兼容保留。见[存储迁移](../../UPGRADING.md#文件存储迁移)。
 - OpenSearch 存 chunk 级文档（向量字段按配置生成），全部读写走别名 `paper_chunks_current`（`app/search/opensearch.py`）；
 - **三端一致性对账（只读）**：`GET /api/consistency` + `scripts/check_consistency.py` 逐篇核对「`paper_files.object_key` ↔ MinIO 对象」与「chunk 行 ↔ 索引文档」，报出缺失/孤儿/删除残留；**解析产物（`papers/<id>/extracted/...`，即 `PARSER_CACHE`）单独计成 `cache_objects`/`cache_objects_total`，永不算 problem**（它从不登记 `paper_files`）；不写任何一端，某个 store 连不上只记进 `errors` 并继续回答另外两端（`app/services/consistency_service.py`）。加 `?parser_papers=true`（或 `check_consistency.py --parser-papers`）时另外按解析戳给出**存活论文 id 清单**（`_census_ids`，上限 `PARSER_PAPER_ID_LIMIT`）——那是 `scripts/reindex.py --parser-backend <name>` 的工作清单，默认报告仍是摘要。
 - 清理职责：`DELETE /api/papers/{id}` 先删索引文档与对象再置 `deleted_at`（`app/api/papers.py` → `paper_service.purge_paper`）；`app/workers/housekeeping.py` 回收 `uploads/` 残留与解包目录；`scripts/purge_deleted.py` 补历史遗留。
