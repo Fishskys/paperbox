@@ -585,13 +585,13 @@ def test_a_spec_without_a_timeout_takes_the_configured_default(
 
 
 def test_a_blocking_probe_is_cut_off_by_its_budget() -> None:
-    """PG / 对象存储的检查跑在线程里；超预算时判 error，而不是让 /health 一直等。"""
+    """PG 检查跑在线程里；超预算时判 error，而不是让 /health 一直等。"""
     import time as _time
 
     def slow_check() -> None:
         _time.sleep(0.3)
 
-    spec = hs.ProbeSpec(name="minio", kind=hs.KIND_S3, timeout_s=0.05)
+    spec = hs.ProbeSpec(name="postgres", kind=hs.KIND_POSTGRES, timeout_s=0.05)
 
     result = asyncio.run(hs._probe_blocking(spec, slow_check))
 

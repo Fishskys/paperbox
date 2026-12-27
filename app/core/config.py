@@ -14,6 +14,7 @@ import tempfile
 import time
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 #: 进程时区（2026-10-10）：全栈统一 Asia/Shanghai，可用环境变量 ``TZ`` 覆盖。
 #:
@@ -32,8 +33,8 @@ if hasattr(time, "tzset"):  # POSIX 有 tzset；Windows 交给系统时区
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.core.inference import EmbeddingProvider, Provider, select_provider
 from app.core import runtime_config
+from app.core.inference import EmbeddingProvider, Provider, select_provider
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -130,7 +131,17 @@ class Settings(BaseSettings):
     opensearch_index: str = Field(default="paper_chunks_v3", alias="OPENSEARCH_INDEX")
     opensearch_alias: str = Field(default="paper_chunks_current", alias="OPENSEARCH_ALIAS")
 
-    # --- MinIO (raw object storage) ---
+    storage_backend: Literal['local', 'minio'] | None = Field(default=None, alias='STORAGE_BACKEND')
+    storage_local_path: Path = Field(default=REPO_ROOT / 'data/storage', alias='STORAGE_LOCAL_PATH')
+
+    @property
+    def local_storage(self) -> bool:
+        if self.storage_backend:
+            return self.storage_backend == 'local'
+        # Existing .env files predate the selector. Never silently change their store.
+        return not self.model_fields_set.intersection({'minio_endpoint', 'minio_access_key', 'minio_secret_key'})
+
+    # --- Legacy object storage ---
     minio_endpoint: str = Field(default="127.0.0.1:9000", alias="MINIO_ENDPOINT")
     minio_access_key: str = Field(default="minioadmin", alias="MINIO_ACCESS_KEY")
     minio_secret_key: str = Field(default="minioadmin", alias="MINIO_SECRET_KEY")

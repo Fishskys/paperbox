@@ -109,7 +109,7 @@ for (const appearance of ["light", "dark"]) {
         if (path === "/api/admin/observability/logs") return route.fulfill({ json: { entries: [{ id: "1", timestamp: "2026-11-06T02:00:00Z", level: "ERROR", logger: "app.worker", message: "解析失败", request_id: "request-1", key_prefix: "admin" }], total: 1, offset: 0, limit: 50, available: true, reason: null, truncated: false, scanned_bytes: 1000, scan_limit_bytes: 8388608, measured_at: "2026-11-06T02:00:00Z" } });
         return route.fulfill({ status: 503, json: { detail: "测试服务暂不可用" } });
       });
-      await page.route("**/health", route => route.fulfill({ json: { version: "0.9.0", degraded: true, services: { postgres: "ok", opensearch: "error", minio: "disabled", embedding: "unknown" } } }));
+      await page.route("**/health", route => route.fulfill({ json: { version: "0.9.0", degraded: true, services: { postgres: "ok", opensearch: "error", embedding: "unknown" } } }));
       const routes = ["/search", "/search/standard", "/search/history", "/reading/recent", `/reading/papers/${paper.paper_id}`, "/imports/new", "/imports/metadata", "/manage/library", "/manage/jobs", "/system/observability", "/system/observability?tab=logs", "/system/data", "/system/index", "/system/metadata", "/system/cleanup"];
       const results: Record<string, string[]> = {};
       for (const path of routes) {

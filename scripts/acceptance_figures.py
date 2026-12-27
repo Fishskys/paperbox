@@ -175,7 +175,6 @@ def inside(pdf):
     housekeeping.stop = stop_housekeeping
     health_service.health_specs = lambda: (
         health_service.postgres_spec(),
-        health_service.minio_spec(),
     )
     base = f"/api/papers/{paper_id}/figures"
     timings = []

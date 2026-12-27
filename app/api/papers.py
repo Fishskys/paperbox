@@ -168,7 +168,18 @@ def disposition(filename: str) -> str:
     )
 
 
-def stream_original(record) -> StreamingResponse:
+def pdf_filename(doi: str | None, title: str | None, original: str | None) -> str:
+    identifier = re.sub(r'^(?:https?://(?:dx\.)?doi\.org/|doi:)\s*', '', (doi or '').strip(), flags=re.IGNORECASE)
+    for candidate in (identifier, title, original):
+        stem = re.sub(r'\.pdf$', '', (candidate or '').strip(), flags=re.IGNORECASE)
+        stem = re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*]', '_', stem).strip(' .')
+        stem = stem.encode()[:240].decode(errors='ignore').rstrip(' .')
+        if stem.strip('_'):
+            return f'{stem}.pdf'
+    return object_storage.ORIGINAL_FILENAME
+
+
+def stream_original(record, filename: str) -> StreamingResponse:
     """Stream one stored file with an attachment disposition.
 
     The only download path since 2026-10-12 (the signed ``/api/downloads`` route is
@@ -187,7 +198,6 @@ def stream_original(record) -> StreamingResponse:
             detail="object storage unavailable",
         ) from exc
 
-    filename = record.filename or object_storage.ORIGINAL_FILENAME
     media_type = record.content_type or object_storage.DEFAULT_PDF_CONTENT_TYPE
     headers = {"Content-Disposition": disposition(filename)}
     if record.size_bytes is not None:
@@ -231,7 +241,7 @@ def get_paper_file(paper_id: str, session: Session = Depends(get_db)):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="paper file not found"
         )
-    return stream_original(record)
+    return stream_original(record, pdf_filename(paper.doi, paper.title, record.filename))
 
 
 @router.get("/{paper_id}/chunks", response_model=PaperChunkList)

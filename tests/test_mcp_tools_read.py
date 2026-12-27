@@ -628,7 +628,16 @@ def test_the_file_route_uses_the_rfc6266_header(
 
     response = paper_client.get(f"/api/papers/{paper_id}/file")
     assert response.status_code == 200
-    assert response.headers["content-disposition"].startswith('attachment; filename="original.pdf"')
+    assert response.headers["content-disposition"] == 'attachment; filename="A paper.pdf"'
+
+
+def test_pdf_filename_prefers_doi_then_safe_unicode_title():
+    from app.api.papers import pdf_filename
+
+    assert pdf_filename('https://doi.org/10.1234/A/b', 'title', None) == '10.1234_A_b.pdf'
+    assert pdf_filename(None, '论文: ADC/采样.pdf', None) == '论文_ ADC_采样.pdf'
+    assert pdf_filename(' ', '', 'source.pdf') == 'source.pdf'
+    assert len(pdf_filename(None, '测' * 200, None).encode()) <= 255
 
 
 # --------------------------------------------------------------------------- #

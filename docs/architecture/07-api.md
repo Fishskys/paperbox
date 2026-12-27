@@ -61,7 +61,7 @@
 
 | 方法 | 路径 | 作用 | Bearer | 关键查询参数 | 出处 |
 |---|---|---|---|---|---|
-| GET | `/health` | 每个依赖一条**声明式探针**（PG / OpenSearch / MinIO / embedding / rerank / docling；未配置的报 `disabled`）。顶层 `status` 只表示 API 进程存活，`degraded` 汇总**必需**依赖是否就绪，`dependencies` 带每项状态/延迟/检查时刻/原因。**探测只按需**（启动一次 + 每次调用），没有定时器；每项结论按 `HEALTH_PROBE_CACHE_TTL`（默认 300s，`HEALTH_CACHE_TTL_OVERRIDES` 可按依赖覆盖）复用，命中时带 `cached: true` 与原始 `checked_at` | public | — | `app/api/health.py`、`app/services/health_service.py` |
+| GET | `/health` | 每个依赖一条**声明式探针**（PG / OpenSearch / embedding / rerank / docling；未配置的报 `disabled`）。顶层 `status` 只表示 API 进程存活，`degraded` 汇总**必需**依赖是否就绪，`dependencies` 带每项状态/延迟/检查时刻/原因。**探测只按需**（启动一次 + 每次调用），没有定时器；每项结论按 `HEALTH_PROBE_CACHE_TTL`（默认 300s，`HEALTH_CACHE_TTL_OVERRIDES` 可按依赖覆盖）复用，命中时带 `cached: true` 与原始 `checked_at` | public | — | `app/api/health.py`、`app/services/health_service.py` |
 | GET | `/api/consistency` | 三端只读对账（PG / MinIO / OpenSearch），另含**解析后端与 embedding 模型两份普查** | read | `limit`（1..1000，默认 200）、`parser_papers`（bool，默认 false：连每个解析戳下的存活论文 id 一起返回，即 `parser_backends.paper_ids`） | `app/api/consistency.py` |
 | GET | `/api/consistency/doi` | **只读**核对 `papers.doi`/`arxiv_id` 镜像列与 `paper_identifiers` 是否同步（6 类漂移，不修复） | read | `limit`（1..1000，默认 50，列出的漂移行上限；总数恒精确） | `app/api/consistency.py` |
 | GET | `/` | landing（`include_in_schema=False`） | public | — | `app/main.py` 的 `lifespan()` |
@@ -295,7 +295,7 @@
 5. **429 的判定在服务端**（客户端无并发参数）：`INGEST_UPLOAD_CONCURRENCY` 管在途请求，`INGEST_QUEUE_HIGH_WATERMARK` 只管多文件请求（`upload_admission.py`），单文件永远放行。`Retry-After` 值硬编码 2 秒。
 6. **`X-Request-ID` 总是回显**：带了沿用，没带生成 `uuid4().hex`（`main.py` 的 `lifespan()`），响应头无条件写入（`main.py` 的 `lifespan()`）；日志侧靠 ContextVar（`logging.py` 的 `get_request_id()`）。
 7. **关闭不排空**：`job_queue.stop()` 只 cancel 协程，线程内流水线继续跑；作业行停在中间态，靠下次启动的 `recover()` 标 `INTERRUPTED`。想让在途作业跑完必须显式 `job_queue.join()`，lifespan 目前不调用。
-8. **`GET /health` 恒 200**（`health.py`）：任一依赖挂掉只是该字段变 `"error"`，`status` 永远是 `"ok"`；用 200 判依赖健康会误判，必须看 `services.*`。`services` 是**六项**：`postgres` / `opensearch` / `minio` / `embedding` / `rerank` / `docling`；未配置的依赖（`DOCLING_URL` 为空、`RERANK_ENABLED=false`）报 `"disabled"`，不是故障。
+8. **`GET /health` 恒 200**（`health.py`）：任一依赖挂掉只是该字段变 `"error"`，`status` 永远是 `"ok"`；用 200 判依赖健康会误判，必须看 `services.*`。`services` 是**五项**：`postgres` / `opensearch` / `embedding` / `rerank` / `docling`；未配置的依赖（`DOCLING_URL` 为空、`RERANK_ENABLED=false`）报 `"disabled"`，不是故障。
 9. **分页参数不一致**：`chunks` 夹取 1..200（`papers.py`）、`review` 有 `ge=1, le=200`（`metadata.py`）、`search-logs` 依赖服务常量（`search_logs.py`），但 `GET /api/jobs`、`GET /api/papers` 的 `limit/offset` 无任何上下界（`jobs.py`, `papers.py`）。
 10. **DELETE 的补偿语义**：先清 OpenSearch、再清 MinIO、最后才标记软删（`papers.py` 的 `dismiss_paper_conflict()`），任一步 503 时论文仍可见且可原样重试——不要把顺序调换。
 11. **`POST /api/metadata/import` 的 multipart 只读 `file` 一个 part**（`metadata.py`）；`source_type` 只来自 query（`metadata.py`）。README 第 3.4 节 的 `-F source_type=import_file` 示例不生效（默认值恰好相同，故不易察觉）。

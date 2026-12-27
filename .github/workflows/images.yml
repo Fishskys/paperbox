@@ -14,7 +14,7 @@ jobs:
       - run: bash scripts/build_images.sh
       - name: Assemble bundles
         run: |
-          for image in docker.io/library/postgres:15.2-alpine docker.io/opensearchproject/opensearch:3.6.0 quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z; do docker pull "$image"; done
+          for image in docker.io/library/postgres:15.2-alpine docker.io/opensearchproject/opensearch:3.6.0; do docker pull "$image"; done
           bash scripts/package_standalone.sh online --online
           bash scripts/package_standalone.sh offline
           tar -czf online.tar.gz online

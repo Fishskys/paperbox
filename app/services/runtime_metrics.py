@@ -1,12 +1,12 @@
 """Best-effort local Linux process measurements; no engine socket or privilege escalation."""
 
-from datetime import datetime, timezone
 import ipaddress
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.core.config import settings
@@ -114,7 +114,7 @@ def _memory(pid: int, tree: dict[int, list[int]], *, source: str, container: str
 
 def snapshot() -> RuntimeOut:
     targets = {"postgres": settings.postgres_dsn, "opensearch": settings.opensearch_url,
-        "minio": settings.minio_endpoint, "embedding": settings.embedding_url,
+        "embedding": settings.embedding_url,
         "rerank": settings.rerank_url, "docling": settings.docling_url}
     backend = MemoryOut(reason="当前平台不支持进程内存采集")
     dependencies = {name: MemoryOut(reason="远程或未配置的依赖，未采集本地内存") for name in targets}
@@ -134,4 +134,4 @@ def snapshot() -> RuntimeOut:
             if container not in cache:
                 cache[container] = _memory(pid, tree, source="container", container=container)
             dependencies[name] = cache[container]
-    return RuntimeOut(measured_at=datetime.now(timezone.utc), backend=backend, dependencies=dependencies)
+    return RuntimeOut(measured_at=datetime.now(UTC), backend=backend, dependencies=dependencies)

@@ -6,6 +6,8 @@ paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与
 
 ## 2. 单机安装（新建独立论文库）
 
+默认使用文件系统保存 PDF 和解析产物。单机包挂载独立 `files` 卷，源码部署默认使用 `data/storage`。文件需单独备份。已有 MinIO 数据请先阅读[迁移说明](UPGRADING.md#文件存储迁移)。
+
 准备 Linux、Bash、Docker Compose v2 或 Podman + podman-compose。建议 16 GB 内存。离线安装使用含 `deploy/images.tar` 的同架构安装包。在线包依赖已发布的 GHCR 镜像；源码部署可先运行 `bash scripts/build_images.sh`。制作方式见[用户手册](UserManual.md#单机安装包)。
 
 ```bash
@@ -48,7 +50,7 @@ ISO 串（UTC），浏览器自己转本地。要换成别的时区，改 `.env`
 依赖 [Docker](https://docs.docker.com/engine/install/) 与 [uv](https://docs.astral.sh/uv/)。
 
 ```bash
-# 1) 依赖服务：PostgreSQL / OpenSearch / MinIO
+# 1) 依赖服务：PostgreSQL / OpenSearch
 git clone https://github.com/Fishskys/paperbox.git && cd paperbox
 cp infra/.env.example infra/.env
 cd infra && docker compose up -d && cd ..
@@ -67,7 +69,7 @@ uv run python scripts/create_index.py
 uv run uvicorn app.main:app --host 0.0.0.0 --port 8077
 ```
 
-另开一个终端自检：`uv run python scripts/healthcheck.py`（六个依赖 + 应用 + 检索管道逐项检查，依赖就绪看 `degraded`），交互式接口文档在 <http://127.0.0.1:8077/docs>。
+另开一个终端自检：`uv run python scripts/healthcheck.py`（五个依赖 + 应用 + 检索管道逐项检查，依赖就绪看 `degraded`），交互式接口文档在 <http://127.0.0.1:8077/docs>。
 
 ### 提交前敏感信息检查
 
@@ -137,7 +139,7 @@ bearer_token_env_var = "PAPERBOX_MCP_TOKEN"
       ├─ 检索：双路召回 → 融合 → 折叠 → 精排 → 证据聚合
       └─ MCP 端点：10 个工具（读 6 + 写 4）直调同一套 service 层
       ▼
-PostgreSQL（元数据）  MinIO（PDF 原件与解析产物）  OpenSearch（全文 + 向量）  外部向量与精排接口
+PostgreSQL（元数据）  文件系统（PDF 原件与解析产物，可选旧 MinIO）  OpenSearch（全文 + 向量）  外部向量与精排接口
 ```
 
 MCP 端点与 REST **同进程、共用配置/鉴权/日志**：检索与读正文走的是同一份实现，所以同一查询在两条路径上的 `total` 与排序逐位相同。契约见
@@ -146,7 +148,7 @@ MCP 端点与 REST **同进程、共用配置/鉴权/日志**：检索与读正�
 | 环节 | 做什么 | 用什么实现 |
 |---|---|---|
 | 采集与上传 | 五种入口接收 PDF、算指纹判重、落 staging | FastAPI 路由 + 进程内优先级队列（`app/workers/queue.py`），单 worker 跑流水线 |
-| 解析 | PDF → 结构化 markdown（页码 / 章节 / 表格） | 远端 **docling-serve**（主）与内置 **pymupdf**（降级）双后端，产物缓存到 MinIO 可重放 |
+| 解析 | PDF → 结构化 markdown（页码 / 章节 / 表格） | 远端 **docling-serve**（主）与内置 **pymupdf**（降级）双后端，产物缓存到文件存储 可重放 |
 | 图片 | figure 图号、图注、预览与原生区域 PDF | **PDFFigures2 + PyMuPDF**，后台显式提取，自动结果需要复核；[部署与接口](docs/architecture/12-paper-figures.md) |
 | 切块 | 切成约 400 token 的块，带页码与章节标题 | 定长与「语义低谷」两种策略（`app/parsing/chunking.py`） |
 | 向量化 | 文本编码 | 外部 `POST /v1/embeddings`，维度与索引一致 |
@@ -164,7 +166,7 @@ paperbox/
 ├─ app/           应用代码：api（路由）· services（业务）· search（检索）· parsing（解析与切块）
 │                · workers（进程内队列与流水线）· db（模型）· schemas（契约）· core（配置与日志）
 │                · mcp（MCP 端点与工具）· eval（指标）
-├─ infra/         依赖服务的 docker compose（PostgreSQL / OpenSearch / MinIO）+ docling 镜像
+├─ infra/         依赖服务的 docker compose（PostgreSQL / OpenSearch）+ docling 镜像
 ├─ migrations/    Alembic 数据库迁移
 ├─ scripts/       运维与验收脚本（建索引 / 批量导入 / 评测 / 对账 / 快照 / 健康检查 / 真机验收）
 ├─ tests/         单元测试（不连真机依赖）
@@ -187,7 +189,7 @@ paperbox/
 | 分组 | 方法 | 端点 | 说明 |
 |---|---|---|---|
 | 服务 | GET | `/` | 服务名与版本 |
-| 服务 | GET | `/health` | 应用存活 + 六个依赖（PG / OpenSearch / MinIO / embedding / rerank / docling）的状态：`degraded` 表示是否有**必需**依赖不 ok，`dependencies` 带每项详情；每项结论按 `HEALTH_PROBE_CACHE_TTL` 复用（默认 5 分钟），**探测只按需**（启动一次 + 调本端点），没有定时器 |
+| 服务 | GET | `/health` | 应用存活 + 五个依赖（PG / OpenSearch / embedding / rerank / docling）的状态：`degraded` 表示是否有**必需**依赖不 ok，`dependencies` 带每项详情；每项结论按 `HEALTH_PROBE_CACHE_TTL` 复用（默认 5 分钟），**探测只按需**（启动一次 + 调本端点），没有定时器 |
 | 服务 | GET | `/api/consistency` | 三端（数据库 / 对象存储 / 检索库）只读对账 |
 | 导入 | POST | `/api/papers/ingest` | 按 URL 导入 |
 | 导入 | POST | `/api/papers/ingest/file` | 上传单个 PDF |
@@ -198,7 +200,7 @@ paperbox/
 | 论文 | GET | `/api/papers/{paper_id}` | 论文详情 |
 | 论文 | DELETE | `/api/papers/{paper_id}` | 删除论文（软删） |
 | 论文 | GET | `/api/papers/{paper_id}/chunks` | 该论文的切块 |
-| 论文 | GET | `/api/papers/{paper_id}/file` | 下载 PDF 原件 |
+| 论文 | GET | `/api/papers/{paper_id}/file` | 下载 PDF 原件，文件名依次采用 DOI（`/` 换为 `_`）、标题、原文件名 |
 | 图片 | GET | `/api/papers/{paper_id}/figures`、`/figures/{figure_id}` | 图片列表、图注、页码与预览地址 |
 | 图片 | GET | `/api/papers/{paper_id}/figures/{figure_id}/file` | 原生区域 PDF、PNG 或缩略图 |
 | 图片 | GET | `/api/papers/{paper_id}/figures/download` | 整篇图片 ZIP，附图注与清单；从未提取时需 write，自动排队返回 202，完成后重试下载 |

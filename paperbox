@@ -22,7 +22,7 @@ case ${1:-help} in
     if [[ ! -e .state/identity ]]; then
       [[ ! -e .state/installed ]] || die 'Restore deploy/.state/identity from backup first.'
       id=$(random_hex)
-      (set -C; printf 'pb%s\n%s\n%s\n' "${id:0:12}" "$(random_hex)" "$(random_hex)" > .state/identity)
+      (set -C; printf 'pb%s\n%s\nlocal\n' "${id:0:12}" "$(random_hex)" > .state/identity)
     fi
     if [[ ! -e .state/onnx && ( ${2:-} == --local-onnx || -t 0 ) ]]; then
       choice=y
@@ -50,7 +50,7 @@ esac
   read -r PB_DB_PASSWORD
   read -r PB_OBJECT_PASSWORD
 } < .state/identity || die 'Incomplete installation identity.'
-[[ $project =~ ^pb[a-f0-9]{12}$ && $PB_DB_PASSWORD =~ ^[a-f0-9]{48}$ && $PB_OBJECT_PASSWORD =~ ^[a-f0-9]{48}$ ]] || die 'Bad installation identity.'
+[[ $project =~ ^pb[a-f0-9]{12}$ && $PB_DB_PASSWORD =~ ^[a-f0-9]{48}$ && $PB_OBJECT_PASSWORD =~ ^(local|[a-f0-9]{48})$ ]] || die 'Bad installation identity.'
 export PB_DB_PASSWORD PB_OBJECT_PASSWORD
 if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
   engine=docker; compose=(docker compose)
@@ -60,6 +60,11 @@ else
   die 'Install Docker with Compose v2 or Podman with podman-compose.'
 fi
 files=(-f compose.yaml)
+deps=(postgres opensearch)
+if [[ $PB_OBJECT_PASSWORD != local ]]; then
+  files+=(-f legacy-minio.yaml)
+  deps+=(minio)
+fi
 if [[ -e .state/onnx ]]; then files+=(-f onnx.yaml); fi
 dc() { "${compose[@]}" -p "$project" "${files[@]}" "$@"; }
 service_id() {
@@ -136,7 +141,7 @@ pull() {
     "$engine" pull "$remote"
     "$engine" tag "$remote" "localhost/paperbox/$name:$version"
   done
-  dc pull postgres minio opensearch
+  dc pull "${deps[@]}"
 }
 restore_settings() {
   dc run --rm --no-deps -T api sh -ec 'umask 077; cd /srv/data/settings; cat > runtime.tmp; mv runtime.tmp runtime.json' < "$1/runtime.json"
@@ -161,7 +166,7 @@ start() {
   load_images
   validate
   stage='storage startup'
-  dc up -d postgres minio opensearch
+  dc up -d "${deps[@]}"
   if [[ -e .state/onnx ]]; then
     stage='local-onnx build and startup'
     dc up -d --build local-onnx

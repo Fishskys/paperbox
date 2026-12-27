@@ -68,7 +68,15 @@ def test_inference_is_external(cli, tmp_path):
     cli('init')
     cli('start')
     assert 'external.test' in config.read_text()
-    assert ' up -d postgres minio opensearch\n' in (tmp_path / 'calls').read_text()
+    assert ' up -d postgres opensearch\n' in (tmp_path / 'calls').read_text()
+
+
+def test_legacy_identity_keeps_object_volume(cli, tmp_path):
+    identity = tmp_path / 'deploy/.state/identity'
+    identity.write_text(identity.read_text().replace('local', 'a' * 48))
+    cli('start')
+    calls = (tmp_path / 'calls').read_text()
+    assert '-f legacy-minio.yaml up -d postgres opensearch minio' in calls
 
 
 def test_init_preserves_config_and_credentials(cli, tmp_path):

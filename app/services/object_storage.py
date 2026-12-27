@@ -1,4 +1,4 @@
-"""MinIO object storage for paper originals and derived artifacts.
+"""Filesystem or MinIO storage for paper originals and derived artifacts.
 
 Object layout (plan section 6)::
 
@@ -31,6 +31,7 @@ from minio.error import S3Error
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.services.local_files import LocalFiles, ObjectNotFound, ObjectStorageError
 
 logger = get_logger(__name__)
 
@@ -41,14 +42,6 @@ UPLOAD_PREFIX = "uploads"
 DEFAULT_PDF_CONTENT_TYPE = "application/pdf"
 
 _client_holder: list[Minio] = []
-
-
-class ObjectStorageError(RuntimeError):
-    """Raised when MinIO cannot satisfy a request."""
-
-
-class ObjectNotFound(ObjectStorageError):
-    """Raised when the requested object key does not exist."""
 
 
 @dataclass(frozen=True)
@@ -129,8 +122,9 @@ def build_client() -> Minio:
     )
 
 
-def get_client() -> Minio:
-    """Process-wide MinIO client."""
+def get_client() -> Minio | LocalFiles:
+    if settings.local_storage:
+        return LocalFiles(settings.storage_local_path)
     if not _client_holder:
         _client_holder.append(build_client())
     return _client_holder[0]
@@ -142,7 +136,7 @@ def ensure_bucket(bucket: str | None = None) -> str:
     client = get_client()
     if not client.bucket_exists(name):
         client.make_bucket(name)
-        logger.info("created MinIO bucket", extra={"extra_fields": {"bucket": name}})
+        logger.info("created storage bucket", extra={"extra_fields": {"bucket": name}})
     return name
 
 
@@ -152,6 +146,8 @@ def object_exists(object_key: str, bucket: str | None = None) -> bool:
     try:
         get_client().stat_object(name, object_key)
         return True
+    except ObjectNotFound:
+        return False
     except S3Error as exc:
         if exc.code in {"NoSuchKey", "NoSuchObject", "NoSuchBucket", "NoSuchVersion"}:
             return False
@@ -340,7 +336,8 @@ def download_bytes(object_key: str, bucket: str | None = None) -> bytes:
     finally:
         if response is not None:
             response.close()
-            response.release_conn()
+            if hasattr(response, 'release_conn'):
+                response.release_conn()
 
 
 @contextmanager
@@ -358,7 +355,8 @@ def open_stream(object_key: str, bucket: str | None = None) -> Iterator[BinaryIO
     finally:
         if response is not None:
             response.close()
-            response.release_conn()
+            if hasattr(response, 'release_conn'):
+                response.release_conn()
 
 
 def stat_object(object_key: str, bucket: str | None = None) -> MinioObject:
@@ -401,10 +399,17 @@ def move_object(
     if source_key == target_key:
         return True
     try:
-        get_client().copy_object(
-            name, target_key, CopySource(name, source_key)
-        )
+        client = get_client()
+        if isinstance(client, LocalFiles):
+            info = client.stat_object(name, source_key)
+            with client.get_object(name, source_key) as stream:
+                client.put_object(name, target_key, stream, info.size, info.content_type, info.metadata)
+        else:
+            client.copy_object(name, target_key, CopySource(name, source_key))
         get_client().remove_object(name, source_key)
+    except ObjectStorageError:
+        logger.warning('Local object move failed', exc_info=True)
+        return False
     except S3Error as exc:
         logger.warning(
             "could not move object %s -> %s: %s", source_key, target_key, exc.code
@@ -457,6 +462,8 @@ def presigned_get_url(
     from datetime import timedelta
 
     name = bucket or settings.minio_bucket
+    if settings.local_storage:
+        raise ObjectStorageError('Local files must be downloaded through the API')
     return get_client().presigned_get_object(
         name, object_key, expires=timedelta(seconds=expires_seconds)
     )

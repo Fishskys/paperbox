@@ -27,7 +27,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from minio.error import S3Error
 from sqlalchemy import text
 
 from app.core.config import EMBEDDING_HEALTH_OPENAI, settings
@@ -53,7 +52,6 @@ AUTH_BEARER = "bearer"
 #: ``kind`` vocabulary.
 KIND_HTTP = "http"
 KIND_POSTGRES = "postgres"
-KIND_S3 = "s3"
 
 #: Delay between probe attempts; probes are cheap, this only avoids hammering a
 #: service that just refused a connection.
@@ -86,7 +84,7 @@ class ProbeSpec:
     #: Key in the ``services``/``dependencies`` maps (``embedding``, ...).
     name: str
     kind: str = KIND_HTTP
-    #: Base URL (http), DSN (postgres) or ``host:port`` (s3). Empty = disabled.
+    #: Base URL (http), DSN (postgres). Empty = disabled.
     target: Callable[[], str] = _no_target
     path: str = ""
     method: str = "GET"
@@ -349,26 +347,6 @@ async def _probe_postgres(spec: ProbeSpec) -> ProbeResult:
     return await _probe_blocking(spec, _check)
 
 
-async def _probe_s3(spec: ProbeSpec) -> ProbeResult:
-    """``bucket_exists`` through the object-storage client.
-
-    A missing bucket is not a failure (nothing has been uploaded yet); a refused
-    credential is, and it must not be swallowed.
-    """
-    from app.services import object_storage
-
-    def _check() -> None:
-        client = object_storage.get_client()
-        try:
-            client.bucket_exists(spec.target())
-        except S3Error as exc:
-            if exc.code in {"NoSuchBucket", "NoSuchKey"}:
-                return
-            raise
-
-    return await _probe_blocking(spec, _check)
-
-
 #: Verdict cache for specs that set ``cache_ttl_s``: name -> (verdict, monotonic).
 _CACHE: dict[str, ProbeResult] = {}
 _CACHE_STAMPS: dict[str, float] = {}
@@ -419,8 +397,6 @@ async def _probe_once(spec: ProbeSpec) -> ProbeResult:
         return _result(spec, DISABLED, reason="not configured")
     if spec.kind == KIND_POSTGRES:
         return await _probe_postgres(spec)
-    if spec.kind == KIND_S3:
-        return await _probe_s3(spec)
     return await _probe_http(spec)
 
 
@@ -476,18 +452,6 @@ def opensearch_spec() -> ProbeSpec:
     )
 
 
-def minio_spec() -> ProbeSpec:
-    """The object store: a missing bucket is fine, a refused key is not."""
-    return ProbeSpec(
-        name="minio",
-        kind=KIND_S3,
-        target=lambda: settings.minio_bucket,
-        timeout_s=_timeout_for("minio"),
-        cache_ttl_s=_cache_ttl_for("minio"),
-        detail="bucket_exists(MINIO_BUCKET)",
-    )
-
-
 def embedding_spec() -> ProbeSpec:
     """The embedding dependency, judged by the contract the probe is told to speak.
 
@@ -503,6 +467,7 @@ def embedding_spec() -> ProbeSpec:
 def _container_embedding_spec() -> ProbeSpec:
     return ProbeSpec(
         name="embedding",
+        required=False,
         kind=KIND_HTTP,
         target=lambda: settings.embedding_url,
         path=model_path(settings.embedding_model),
@@ -537,6 +502,7 @@ def _openai_embedding_spec() -> ProbeSpec:
 
     return ProbeSpec(
         name="embedding",
+        required=False,
         kind=KIND_HTTP,
         target=lambda: settings.embedding_url,
         path="/embeddings",
@@ -596,7 +562,6 @@ def health_specs() -> tuple[ProbeSpec, ...]:
     return (
         postgres_spec(),
         opensearch_spec(),
-        minio_spec(),
         embedding_spec(),
         rerank_spec(),
         docling_spec(),
@@ -704,7 +669,6 @@ __all__ = [
     "ERROR",
     "KIND_HTTP",
     "KIND_POSTGRES",
-    "KIND_S3",
     "OK",
     "UNKNOWN",
     "ProbeResult",
@@ -716,7 +680,6 @@ __all__ = [
     "health_specs",
     "is_degraded",
     "log_startup_report",
-    "minio_spec",
     "opensearch_spec",
     "postgres_spec",
     "probe_all",

@@ -38,7 +38,7 @@ COPY scripts /srv/scripts
 EXPOSE 8077
 
 # Only runtime directories are writable; leave the application and locked environment root-owned.
-RUN useradd --create-home --uid 10001 paperbox && install -d -o paperbox -g paperbox /srv/data /srv/data/settings /srv/logs /srv/logs/app
+RUN useradd --create-home --uid 10001 paperbox && install -d -o paperbox -g paperbox /srv/data /srv/data/storage /srv/data/settings /srv/logs /srv/logs/app
 RUN find app scripts migrations alembic.ini ! -perm -004 -exec chmod a+rX {} +
 USER paperbox
 RUN .venv/bin/python -c 'import app.main, scripts.healthcheck'

@@ -26,7 +26,7 @@ WebUI 保存的配置优先于环境变量，不修改 `.env`。源码运行使�
 > - 根 `.env` —— 应用进程读的配置（复制自根 `.env.example`）
 > - `infra/.env` —— Docker 容器读的配置（复制自 `infra/.env.example`，docker compose 只读 compose 文件同目录的 `.env`）
 >
-> 两份都要复制，且**凭据必须成对一致**（PostgreSQL 口令、MinIO 用户名/口令在两边各出现一次）。
+> 两份都要复制，PostgreSQL 口令须一致。默认存储不需要对象服务凭据，旧部署见[迁移说明](UPGRADING.md#文件存储迁移)。
 
 ---
 
@@ -36,7 +36,7 @@ WebUI 保存的配置优先于环境变量，不修改 `.env`。源码运行使�
 
 | 项 | 要求 | 说明 |
 |---|---|---|
-| Docker + Docker Compose | 必需 | 跑 PostgreSQL / OpenSearch / MinIO 三个容器 |
+| Docker + Docker Compose | 必需 | 跑 PostgreSQL / OpenSearch 两个容器 |
 | [uv](https://docs.astral.sh/uv/) | 必需 | 管理 Python 环境（`uv sync` 按锁文件建 `.venv`），不要用 `pip install` |
 | 系统内存 | ≥ 8 GB（推荐 16 GB） | 按索引规模调整 |
 | 磁盘 | ≥ 10 GB | 含容器镜像（OpenSearch ~1 GB）与数据目录 |
@@ -54,7 +54,7 @@ cp infra/.env.example infra/.env     # 容器配置
 cp .env.example .env                 # 应用配置
 
 # 3) 按需在根 .env 配置外部向量和精排接口（地址、模型、维度和凭证）。
-# 起依赖容器（postgres / opensearch / minio；要用本机 docling 就加 --profile local-docling）
+# 起依赖容器（postgres / opensearch；旧 MinIO 加 --profile legacy-minio，本机 docling 加 --profile local-docling）
 cd infra && docker compose up -d && cd ..
 
 # 4) Python 环境（按 uv.lock 建 .venv）
@@ -74,7 +74,7 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8077
 |---|---|
 | 3) 容器 | `docker compose ps` 三个服务都 `healthy`；`curl http://127.0.0.1:9200` 有响应 |
 | 5) 建表/索引 | `uv run python scripts/create_index.py` 回显索引名、字段与分词器；重复执行不报错 |
-| 6) 启动 | 日志出现 `paperbox 0.10.0 starting`；`curl http://127.0.0.1:8077/health` 六个依赖（PG / OpenSearch / MinIO / embedding / rerank / docling）都是 `ok` 且 `degraded` 为 `false`（`docling` 报 `disabled` 只说明 `DOCLING_URL` 为空，不算降级） |
+| 6) 启动 | 日志出现 `paperbox 0.10.0 starting`；`curl http://127.0.0.1:8077/health` 确认必需依赖正常， `degraded` 为 `false`（`docling` 报 `disabled` 只说明 `DOCLING_URL` 为空，不算降级） |
 
 一键自检（推荐）：
 
@@ -105,6 +105,8 @@ uv run python scripts/healthcheck.py
 | `OPENSEARCH_URL` | 检索库地址 | `http://127.0.0.1:9200` | 带 scheme；本机部署无鉴权、无 TLS |
 | `OPENSEARCH_INDEX` | 物理索引名 | `paper_chunks_v3` | 换分词器/向量维度时必须新建索引再切别名 |
 | `OPENSEARCH_ALIAS` | 读写别名 | `paper_chunks_current` | 应用只读写别名，索引重建对调用方无感 |
+| `STORAGE_BACKEND` | 文件后端 | `local` | `minio` 用于旧实例，以下连接参数仅该模式需要 |
+| `STORAGE_LOCAL_PATH` | 持久目录 | `data/storage` | 容器使用 `files` 卷，原生部署可设置绝对路径 |
 | `MINIO_ENDPOINT` | 对象存储地址 | `127.0.0.1:9000` | `host:port`，**不带** `http://` |
 | `MINIO_ACCESS_KEY` | 对象存储用户名 | `paperbox` | **必须与 `infra/.env` 的 `MINIO_ROOT_USER` 相同** |
 | `MINIO_SECRET_KEY` | 对象存储口令 | `change-me-minio` | **必须与 `infra/.env` 的 `MINIO_ROOT_PASSWORD` 相同** |
@@ -305,7 +307,7 @@ docker exec paperbox-postgres psql -U postgres -d paperbox -tAc "show timezone; 
 |---|---|---|---|---|---|
 | `paperbox-postgres` | `postgres:15.2-alpine` | `5432` | `POSTGRES_DATA_DIR` | `pg_isready` | `POSTGRES_PASSWORD` 未设（必填） |
 | `paperbox-opensearch` | `opensearchproject/opensearch:3.6.0` | `9200` | `OPENSEARCH_DATA_DIR` + `OPENSEARCH_BACKUP_DIR` | `_cluster/health` | 内存不足；改了 `path.repo` 未重建容器 |
-| `paperbox-minio` | `minio/minio:RELEASE.2025-07-23T15-54-02Z-cpuv1` | `9000`（API）、`9001`（控制台） | `MINIO_DATA_DIR` | `/minio/health/live` | `MINIO_ROOT_USER/PASSWORD` 未设（必填） |
+| `paperbox-minio`（仅 `legacy-minio` profile） | `minio/minio:RELEASE.2025-07-23T15-54-02Z-cpuv1` | `9000`（API）、`9001`（控制台） | `MINIO_DATA_DIR` | `/minio/health/live` | `MINIO_ROOT_USER/PASSWORD` 未设（必填） |
 | `paperbox-docling`（可选） | 官方 `quay.io/docling-project/docling-serve-cpu`（tag 见 compose 注释） | `8091→5001` | `DOCLING_DATA_DIR` | `/health` | 只带 `--profile local-docling` 才启动；内存上限给小了会被 OOM-kill |
 
 **时区**：五个服务统一 `TZ=${TZ:-Asia/Shanghai}`（缺省即 `Asia/Shanghai`，见 [#1.3.6](#136-分块)）。
@@ -359,7 +361,7 @@ cd infra && docker compose --profile local-docling up -d docling
 
 | 形态 | 做法 | 适用 |
 |---|---|---|
-| A. 应用直跑宿主（推荐） | 依赖容器（postgres / opensearch / minio，另可按需 `--profile local-docling` 起 docling）跑 docker，应用用 `uv run uvicorn` 或 systemd 托管，依赖地址填 `127.0.0.1` | 单机部署、最省事 |
+| A. 应用直跑宿主（推荐） | 依赖容器（postgres / opensearch，另可按需 `--profile local-docling` 起 docling）跑 docker，应用用 `uv run uvicorn` 或 systemd 托管，依赖地址填 `127.0.0.1` | 单机部署、最省事 |
 | B. 应用也容器化 | `docker compose -f docker-compose.yml up -d --build`（根目录那份 compose 只打包应用） | 要统一编排时 |
 
 形态 B 的两个要点：依赖地址要么指向宿主网关 `host.docker.internal`（根 compose 已配 `extra_hosts`），要么把两份 compose 加进同一张 external 网络、地址直接写服务名（`postgres:5432` / `opensearch` / `minio`）。
@@ -372,7 +374,7 @@ cd infra && docker compose --profile local-docling up -d docling
 | 数据 | 备份/迁移方式 |
 |---|---|
 | 元数据（PostgreSQL） | `pg_dump` / `pg_restore` |
-| 原件与解析产物（MinIO） | `mc mirror`，或直接搬运 `MINIO_DATA_DIR` 目录 |
+| 原件与解析产物 | 停写后备份完整文件目录或 `files` 卷（含隐藏文件）；旧 MinIO 使用 `mc mirror` |
 | 检索索引（OpenSearch） | 快照仓库（`uv run python scripts/setup_snapshots.py`）或 `scripts/create_index.py --migrate-from` 服务端复制 |
 
 ### 1.6 常用运维命令
@@ -492,7 +494,7 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8077 --workers 1
 | 方法 | 端点 | 说明 | 参数 |
 |---|---|---|---|
 | GET | `/` | 服务名、版本、文档地址 | 无 |
-| GET | `/health` | 应用存活 + 六个依赖（PG / OpenSearch / MinIO / rerank / docling）的状态，免鉴权；`degraded` 汇总必需依赖是否就绪，`dependencies` 带每项详情（状态、延迟、原因）；docling 未配 `DOCLING_URL` 时报 `disabled` 且不影响 `degraded` | 无 |
+| GET | `/health` | 应用存活 + 五个依赖（PG、OpenSearch、embedding、rerank、docling，向量和精排均可选）的状态，免鉴权；`degraded` 汇总必需依赖是否就绪，`dependencies` 带每项详情（状态、延迟、原因）；docling 未配 `DOCLING_URL` 时报 `disabled` 且不影响 `degraded` | 无 |
 | GET | `/api/consistency` | 三端只读对账：逐篇核对「文件记录 ↔ 对象存储对象」「切块记录 ↔ 索引文档」；响应另含两份普查 `parser_backends`（解析后端）与 `embedding_models.{chunks,documents}`（切块与索引文档各按 embedding 模型计数，`unknown` = 记录该列之前入库的） | `limit`（默认 200，1–1000）、`parser_papers`（默认 `false`，为 `true` 时附上每个解析后端下的存活论文清单） |
 
 ### 2.3 导入（五个入口）
@@ -694,7 +696,7 @@ uv run python scripts/import_metadata.py tests/metadata/ieee_metadata_example.js
 | `PARSE_FAILED` | 解析失败 | 看 `error_message` 细节；换解析后端（`PARSER_BACKEND`）再试 |
 | `EMBEDDING_FAILED` | 向量化失败 | 检查 外部向量接口与 `EMBEDDING_TIMEOUT`（排队过久会表现为批次失败） |
 | `INDEX_FAILED` | 写索引失败 | 检查 OpenSearch 是否健康、索引映射是否匹配（未声明字段会被 `strict` 拒绝） |
-| `STORAGE_FAILED` | 对象存储读写失败 | 检查 MinIO 容器与凭据 |
+| `STORAGE_FAILED` | 文件读写失败 | 检查持久化卷、目录权限及可用空间，旧实例检查 MinIO |
 | `INTERRUPTED` | 进程重启打断了作业 | 用 `POST /api/jobs/{job_id}/retry` 重试 |
 | `INTERNAL` | 未归类的内部错误 | 看应用日志与 `error_message` |
 

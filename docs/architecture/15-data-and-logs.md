@@ -4,7 +4,7 @@
 
 ## 内存采集
 
-`GET /api/admin/observability/memory` 返回采样时间、后端当前进程和六项依赖的内存测量。Linux 使用 `/proc`，本地容器通过 Podman 的 JSON 进程列表或本地 Docker 引擎的容器 PID 定位，汇总容器主进程及其子进程。采集不使用 shell，不提升权限、不连接远程容器引擎、不自动挂载容器套接字。
+`GET /api/admin/observability/memory` 返回采样时间、后端当前进程和五项依赖的内存测量。Linux 使用 `/proc`，本地容器通过 Podman 的 JSON 进程列表或本地 Docker 引擎的容器 PID 定位，汇总容器主进程及其子进程。采集不使用 shell，不提升权限、不连接远程容器引擎、不自动挂载容器套接字。
 
 RSS 是驻留物理内存，进程合计可能重复计算共享页；仅当所有已采集进程均可读取 `smaps_rollup` 时返回 PSS。权限不足、进程退出和远程依赖返回明确的不可用或部分采集状态，不以零代替。embedding 与 rerank 可共享同一容器，数值不能再次相加当作总内存。
 

@@ -34,7 +34,7 @@ services:
     build: .
     image: paperbox/api:0.10.0
     container_name: paperbox-api
-    volumes: ["settings:/srv/data/settings"]
+    volumes: ["settings:/srv/data/settings", "files:/srv/data/storage"]
     restart: unless-stopped
     logging:
       driver: json-file
@@ -56,3 +56,4 @@ services:
 
 volumes:
   settings: {}
+  files: {}

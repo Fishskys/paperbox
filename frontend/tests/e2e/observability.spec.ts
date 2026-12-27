@@ -12,14 +12,14 @@ for (const width of [1440, 390]) {
     let probes = 0;
     await page.route("**/health", route => {
       probes++;
-      return route.fulfill({ json: { version: "test", degraded: false, services: { postgres: "ok", opensearch: "ok", embedding: "ok", rerank: "error", minio: "ok", docling: "disabled" },
-        dependencies: { rerank: { required: false, reason: "重排服务故障" } } } });
+      return route.fulfill({ json: { version: "test", degraded: false, services: { postgres: "ok", opensearch: "ok", embedding: "ok", rerank: "error", docling: "disabled" },
+        dependencies: { embedding: { required: false }, rerank: { required: false, reason: "重排服务故障" } } } });
     });
     await page.route("**/api/admin/observability/memory", route => route.fulfill({ json: {
       measured_at: "2026-11-06T02:00:00Z", backend: { ...sample, source: "backend", container: null },
       dependencies: { postgres: sample, opensearch: { ...sample, container: "paperbox-opensearch", partial: true },
         embedding: { ...sample, container: "custom-shared-embedding" }, rerank: { ...sample, container: "custom-shared-embedding" },
-        minio: { ...sample, source: "unavailable", container: null, rss_bytes: null, reason: "远程依赖，未采集本地内存" } },
+        docling: { ...sample, source: "unavailable", container: null, rss_bytes: null, reason: "远程依赖，未采集本地内存" } },
     } }));
     const calls: URL[] = [];
     await page.route("**/api/admin/observability/logs**", route => {
@@ -33,13 +33,14 @@ for (const width of [1440, 390]) {
     await page.goto("/system/status");
     await expect(page).toHaveURL(/\/system\/observability$/);
     await expect(page.getByRole("heading", { name: "数据与日志" })).toBeVisible();
-    await expect(page.locator(".system-metric-card")).toHaveCount(6);
+    await expect(page.locator(".system-metric-card")).toHaveCount(5);
     await expect(page.locator(".ant-card-head-title", { hasText: "Embedding" })).toHaveCount(1);
     await expect(page.locator(".ant-card-head-title", { hasText: "Docling" })).toBeVisible();
     const embedding = page.locator(".system-metric-card").filter({ has: page.locator(".ant-card-head-title", { hasText: "Embedding" }) });
     await expect(embedding.getByText("向量", { exact: true })).toBeVisible();
     await expect(embedding.getByText("重排", { exact: true })).toBeVisible();
     await expect(embedding.getByText("重排服务故障", { exact: true })).toBeVisible();
+    await expect(embedding.getByText("可选依赖", { exact: true })).toHaveCount(2);
     await expect(embedding.locator(".system-memory-value")).toHaveCount(1);
     await expect(page.getByText("部分进程未采集")).toBeVisible();
     await expect(page.getByText("远程依赖，未采集本地内存")).toBeVisible();

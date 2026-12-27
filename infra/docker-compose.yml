@@ -74,6 +74,7 @@ services:
       retries: 20
 
   minio:
+    profiles: [legacy-minio]
     image: minio/minio:RELEASE.2025-07-23T15-54-02Z-cpuv1
     container_name: paperbox-minio
     restart: unless-stopped

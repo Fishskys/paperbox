@@ -1,5 +1,18 @@
 # 升级指引
 
+## 文件存储迁移
+
+新安装使用 `local`，文件在 `STORAGE_LOCAL_PATH` 下按桶名和原对象键保存。已有 `MINIO_ENDPOINT` 或 MinIO 凭据且未指定后端的源码部署仍使用 MinIO。旧安装包保留原 `.state/identity` 和 `objects` 卷，使用 `legacy-minio.yaml`，离线升级需保留原 MinIO 镜像。不要手改身份文件或复用 MinIO 数据目录。
+
+源码部署按以下步骤迁移当前桶的可见对象（不迁移历史版本、策略或未完成的分段上传）：
+
+1. 保留源连接参数，选用空的私有持久目录。执行 `uv run --locked python -m scripts.migrate_storage data/storage`；中断后仅可在同一迁移目录用 `--resume` 续传。
+2. 排空队列，停止所有写入端，执行 `uv run --locked python -m scripts.migrate_storage data/storage --verify`。核对键集合、源 ETag、修改时间、大小及目标 SHA-256。若源已变动，保持旧配置并重新复制到新目录。
+3. 校验通过后设置 `STORAGE_BACKEND=local`，自定义路径用 `STORAGE_LOCAL_PATH` 指向桶的父目录，保持 `MINIO_BUCKET` 不变。重启 API，抽查 PDF 下载和解析缓存，`/health` 不再探测存储。无需重建索引。
+4. 保留原桶。在新端尚未写入时，可切回 `STORAGE_BACKEND=minio` 后重启；已有新增或删除时必须先对账并同步差异。
+
+`paperbox backup` 不包含文件。独立备份整个存储目录或 `files` 卷，包含 `.pb-*` 元数据，并与 PostgreSQL 备份保持时间一致。
+
 模型配置可以留空。已接入外部服务的部署请保留自己的地址、模型、维度和凭证；项目不提供回退值。单机安装使用 `deploy/advanced.env`（见[接口模板](deploy/advanced.env.example)），源码部署使用根 `.env`。更换向量模型即使维度不变也需要整库重嵌。
 
 ## 单机安装包

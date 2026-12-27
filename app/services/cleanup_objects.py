@@ -1,17 +1,16 @@
 """Conservative cleanup of application log files and owned object prefixes."""
 
-from datetime import timedelta
 import os
-from pathlib import Path
 import re
 import stat
+from datetime import timedelta
+from pathlib import Path
 from uuid import UUID
-
-from sqlalchemy import select
 
 from app.core.config import REPO_ROOT, settings
 from app.db.models import Paper
-from app.services import cleanup_policy as policy, object_storage
+from app.services import cleanup_policy as policy
+from app.services import object_storage
 
 LOG_ROOT = REPO_ROOT / "logs" / "app"
 
@@ -98,6 +97,8 @@ def object_info(item):
 
 def versioning(store, bucket):
     if store is object_storage:
+        if settings.local_storage:
+            return None
         return store.get_client().get_bucket_versioning(bucket).status
     return store.versioning(bucket)
 

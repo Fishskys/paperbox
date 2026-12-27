@@ -16,7 +16,7 @@ export type DependencyGroup = {
   memory?: ProcessMemory;
 };
 const names: Record<string, string> = {
-  postgres: "PostgreSQL", opensearch: "OpenSearch", minio: "MinIO",
+  postgres: "PostgreSQL", opensearch: "OpenSearch",
   embedding: "Embedding", rerank: "Reranker", docling: "Docling",
 };
 export const serviceNames: Record<string, string> = { embedding: "向量", rerank: "重排" };

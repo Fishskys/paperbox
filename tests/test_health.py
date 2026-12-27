@@ -22,10 +22,17 @@ from app.core.config import settings
 from app.main import app
 from app.services import health_service as hs
 
-SERVICES = ("postgres", "opensearch", "minio", "embedding", "rerank", "docling")
+SERVICES = ("postgres", "opensearch", "embedding", "rerank", "docling")
 
 #: A port nothing listens on: the probe must report an error, not raise.
 CLOSED_PORT_URL = "http://127.0.0.1:1"
+
+
+def test_health_excludes_storage_and_models_are_optional(client):
+    body = client.get('/health').json()
+    assert not {'minio', 'storage'}.intersection(body['services'])
+    for name in ('embedding', 'rerank'):
+        assert body['dependencies'][name]['required'] is False
 
 
 @pytest.fixture()
