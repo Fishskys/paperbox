@@ -1,73 +1,84 @@
+# 本机环境与凭证；保留各组件的配置模板
 .env
+.env.*
+*.env
+*.env.*
+!.env.example
+!*.env.example
+*.pem
+*.key
+compose.local.y*ml
+docker-compose.local.y*ml
+compose.override.y*ml
+docker-compose.override.y*ml
+
+# 安装器状态、外部推理源码与离线镜像
 /deploy/.state/
-/deploy/advanced.env
-/deploy/images.tar
+/deploy/images.tar*
 /deploy/images.sha256
+
+# 服务数据、运行时配置、备份与日志
+data/
+backups/
+logs/
+*.log
+*.log.*
+*.dump
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+*.onnx
+*.onnx.data
+*.safetensors
+*.pdf
+!/tests/fixtures/smoke_sample.pdf
+
+# Python、uv 与测试缓存；前端构建产物见 frontend/.gitignore
 .venv/
+venv/
+.uvcache/
+.uv-cache/
 __pycache__/
-*.pyc
-.pytest_cache/
+*.py[cod]
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+/dist/
+/build/
+
+# 本地文档与计划；架构文档随源码维护
 .hermes/
-# 文档跟踪范围（2026-09-29 立规，2026-10-12 增补）：跟踪 `README.md`、`AGENTS.md` 与 `docs/architecture/*`，其余文档一律不跟踪。
-#   跟踪：README.md · AGENTS.md（协作规范：通用条文 + 本项目项目地图）· docs/architecture/
-#         （结构文档集：00-overview 入口 + 01–10 + metadata-architecture / hermes-integration / MVP-SPEC）
-#   不跟踪（本地工作副本，克隆仓库看不到）：
-#     docs/progress/（project.md · parser.md）· docs/examine/（审查快照）· docs/old/（过时文档）
-#     .hermes/（各阶段 plan；2026-09-10_215600-paperbox-master-plan.md 是权威需求）
-#     evals/README.md · evals/report-*.md
-#   注意：`docs/*` + `!docs/architecture/` 是 gitignore 的标准反选写法（父目录必须先被反选，git 才会下探）。
-#   根目录的三个模式加 `/` 锚定 —— 不加锚定的 `MVP-SPEC.md` 会连 `docs/architecture/MVP-SPEC.md` 一起忽略。
 /plan.md
 /progress.md
 /MVP-SPEC.md
-docs/*
-!docs/architecture/
-evals/README.md
-evals/report-*.md
-# （组件级文件名 README.md，如 frontend/README.md，**继续跟踪** —— 随各自组件进版）
-# 评测/导入产物：体积大（3.2MB）且含本机绝对路径，可由 scripts/eval.py 复现。
-# 只跟踪**输入集**：evals/queries-spec.json · queries*.jsonl · labels.jsonl · arxiv_ids*.txt
-#   + 主人清单冻结副本 evals/corpus30.txt 与旧语料定标集归档 evals/archive/*-old-corpus.json*（2026-09-30）
-#   （含本机绝对路径的派生产物不入库：corpus30.json 带源文档路径、corpus30-download.json 带 30 条 PDF 路径）
-evals/report-*.json
-evals/ingest-report*.json
-# SRW 评测旁路（M4）的本地状态：manifest 里是**本集群**的对象 id、compare 里是两套工具的对撞结果，
-# 都能用 scripts/srw_setup.py / srw_experiments.py 复现 —— 与 report-*.json 同一条规矩，不入库。
-evals/srw/
-# 库里导出的复用表（原始数据，可由 backups/paperbox-pre-wipe-*.sql.gz 复现，不入库）
-evals/corpus30.json
-evals/corpus30-download.json
-evals/archive/papers.json
-evals/archive/paper_files.json
-evals/archive/paper_sources.json
-codex_*.log
-# 运行日志统一放 logs/（codex/app/eval），根目录不要再出现 *.log —— 见 progress.md 第 6 节
-logs/
-# 本地 pg_dump 备份（scripts 里 pg_dump 的产物，含真实数据，绝不入库）
-backups/
-# compose 的默认数据目录（./data/<service>：pg / opensearch / minio）
-data/
-embed-warmup.json
+/docs/*
+!/docs/architecture/
+
+# 评测输入集保留，运行报告和本机导出不入库
+/evals/README.md
+/evals/report-*.md
+/evals/report-*.json
+/evals/ingest-report*.json
+/evals/srw/
+/evals/corpus30.json
+/evals/corpus30-download.json
+/evals/archive/papers.json
+/evals/archive/paper_files.json
+/evals/archive/paper_sources.json
+
+# 临时文件与本机工具
+/tmp/
 *.tmp
+embed-warmup.json
 envpatch.txt
 t2.txt
 tmp_probe.txt
-*.log
-
-# uv 的仓库内缓存（UV_CACHE_DIR 指到仓库里时会出现；它自带 .gitignore，但别指望那个）
-.uvcache/
-# Windows / macOS 常见垃圾文件
+init_your_proj.toml
 Thumbs.db
 desktop.ini
 .DS_Store
-
-# 本地临时脚本 / 探针（不进版：remap 文档引用、一次性清理等）
-/tmp/
-
-# init_your_proj 隐私检测工具（本地副本，不入库）
-init_your_proj.toml
-
-# 本机实际配置用的 compose 副本（一式两份中的本机份，不入库）
-docker-compose.local.yml
-infra/docker-compose.local.yml

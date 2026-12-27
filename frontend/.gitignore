@@ -3,4 +3,3 @@ dist/
 public/pdfjs/
 test-results/
 playwright-report/
-.env.local
