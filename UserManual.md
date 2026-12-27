@@ -1,6 +1,6 @@
 # paperbox 用户手册
 
-本手册覆盖**部署、配置、接口与排障**四件事，对应版本 **0.10.0**。
+本手册覆盖**部署、配置、接口与排障**四件事，对应版本 **0.11.0**。
 只想先跑起来看效果，读 [README](README.md) 的「快速开始」即可；本文是它的展开版。
 
 **系统管理 → 系统配置**：管理员可按中文名称或环境变量名查找配置，跨分类修改后统一保存。标记「重启 API 后生效」的项目在下次启动时加载，独立安装可在任务结束后运行 `./paperbox restart`。其余配置由后续调用读取，不追溯已有数据。恢复部署值会删除该项的 WebUI 覆盖。鉴权、端口、存储和文件访问权限仍在部署侧管理。关闭鉴权时，能访问 API 的人拥有管理员权限，请限制网络访问。
@@ -74,7 +74,7 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8077
 |---|---|
 | 3) 容器 | `docker compose ps` 三个服务都 `healthy`；`curl http://127.0.0.1:9200` 有响应 |
 | 5) 建表/索引 | `uv run python scripts/create_index.py` 回显索引名、字段与分词器；重复执行不报错 |
-| 6) 启动 | 日志出现 `paperbox 0.10.0 starting`；`curl http://127.0.0.1:8077/health` 确认必需依赖正常， `degraded` 为 `false`（`docling` 报 `disabled` 只说明 `DOCLING_URL` 为空，不算降级） |
+| 6) 启动 | 日志出现 `paperbox 0.11.0 starting`；`curl http://127.0.0.1:8077/health` 确认必需依赖正常， `degraded` 为 `false`（`docling` 报 `disabled` 只说明 `DOCLING_URL` 为空，不算降级） |
 
 一键自检（推荐）：
 
@@ -396,7 +396,7 @@ cd infra && docker compose --profile local-docling up -d docling
 
 **升级已有部署到新版本**（顺序别换）：
 
-> 升级到 **0.10.0** 请先读专门的 [升级指引](UPGRADING.md)；从 0.5.x 等旧部署升级还需核对历史迁移——
+> 升级到 **0.11.0** 请先读专门的 [升级指引](UPGRADING.md)；从 0.5.x 等旧部署升级还需核对历史迁移——
 > 里面有 API key 标识改 `prefix`、吊销即删除的迁移、以及“检索索引停在旧一代映射”的可操作性
 > 步骤。下面是通用顺序：
 

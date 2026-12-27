@@ -28,7 +28,7 @@ services:
 
   api:
     <<: *service
-    image: ${PB_API_IMAGE:-localhost/paperbox/api:0.10.0}
+    image: ${PB_API_IMAGE:-localhost/paperbox/api:0.11.0}
     env_file: [advanced.env]
     volumes: ["settings:/srv/data/settings", "files:/srv/data/storage"]
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -46,7 +46,7 @@ services:
 
   webui:
     <<: *service
-    image: ${PB_WEB_IMAGE:-localhost/paperbox/webui:0.10.0}
+    image: ${PB_WEB_IMAGE:-localhost/paperbox/webui:0.11.0}
     ports: ["127.0.0.1:${PB_WEB_PORT}:80"]
 
 volumes:

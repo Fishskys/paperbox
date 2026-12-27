@@ -240,7 +240,7 @@ case $1 in
     old=$(<.state/installed)
     echo "$old -> $version"
     case "$old:$version" in
-      0.9.3:0.10.0) echo 'API/WebUI only. Keep previous images and config. No schema, PDF or index migration.' ;;
+      0.10.0:0.11.0) echo 'API/WebUI only. Keep previous images, storage and model configuration. No automatic file migration.' ;;
       "$version:$version") echo 'No version change.' ;;
       *) die 'Unknown migration. Review UPGRADING.md.' ;;
     esac

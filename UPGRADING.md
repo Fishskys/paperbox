@@ -1,5 +1,14 @@
 # 升级指引
 
+## 0.10.0 → 0.11.0
+
+此次没有新增数据库迁移。只升级应用不要求搬迁原件或重建索引。请先排空导入和维护任务，保留旧程序、镜像、配置及存储连接参数。
+
+1. **确认文件位置**。继续使用 MinIO 时显式设置 `STORAGE_BACKEND=minio`；若由 `infra/docker-compose.yml` 管理，启动时加 `--profile legacy-minio`。切换到本地文件系统须按[文件存储迁移](#文件存储迁移)校验后再改配置。容器要挂载实际迁移目标，不能用空卷替代。
+2. **核对模型**。原本依赖内置推理服务的部署需独立运行 `local-onnx` 或接入外部服务，保留原模型、维度及接口配置。未使用向量检索时可留空。
+3. **更新应用**。源码部署执行 `uv sync --locked`，在 `frontend/` 执行 `npm ci` 和 `npm run build`，更新静态资源并重启 API。容器部署更新 API 和 WebUI 到 `0.11.0`；独立安装包按[单机安装包](#单机安装包)操作。
+4. **验证**。确认 `/health` 返回 `0.11.0` 且 `degraded=false`，移除对 `storage` 或 `minio` 字段的监控。实际下载既有论文、检查全文检索；已配置模型时单独核对向量与精排状态。
+
 ## 文件存储迁移
 
 新安装使用 `local`，文件在 `STORAGE_LOCAL_PATH` 下按桶名和原对象键保存。已有 `MINIO_ENDPOINT` 或 MinIO 凭据且未指定后端的源码部署仍使用 MinIO。旧安装包保留原 `.state/identity` 和 `objects` 卷，使用 `legacy-minio.yaml`，离线升级需保留原 MinIO 镜像。不要手改身份文件或复用 MinIO 数据目录。
@@ -17,7 +26,7 @@
 
 ## 单机安装包
 
-仅适用于已有 `deploy/.state/installed` 的独立安装，不接管源码部署。保留旧安装包、配置和 `.state`，更新安装包的程序文件，执行 `./paperbox upgrade --dry-run`。仅当明确支持该版本组合且已结束导入和维护任务时，执行 `./paperbox upgrade --apply`。当前仅允许 `0.9.3` 到 `0.10.0` 的应用升级，自动备份配置、重建 API 和 WebUI 并检查服务；不迁移存储。失败时保留原版本记录，恢复旧程序文件和镜像后用 `stop`、`start` 重新启动。其他部署按以下章节处理。
+仅适用于已有 `deploy/.state/installed` 的独立安装，不接管源码部署。保留旧安装包、配置和 `.state`，更新安装包的程序文件，执行 `./paperbox upgrade --dry-run`。当前支持 `0.10.0` 到 `0.11.0`。确认镜像覆盖配置未指向旧版本，在线安装先执行 `./paperbox pull`，离线安装替换镜像归档和校验文件。排空任务后执行 `./paperbox upgrade --apply`，自动备份配置、重建 API 和 WebUI 并检查服务；不迁移存储。需要回退应用时执行 `./paperbox rollback --apply`，并恢复原版本的安装程序。
 
 ## 0.9.3 → 0.10.0
 

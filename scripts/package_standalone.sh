@@ -6,7 +6,7 @@ mkdir "$out"
 out=$(cd "$out" && pwd)
 cd "$(dirname "$0")/.."
 mkdir "$out/deploy"
-cp paperbox README.md UserManual.md UPGRADING.md LICENSE "$out/"
+cp paperbox README.md UserManual.md UPGRADING.md CHANGELOG.md LICENSE "$out/"
 cp deploy/{.env.example,advanced.env.example,compose.yaml,legacy-minio.yaml,onnx.yaml,bootstrap.py,validate.py,VERSION} "$out/deploy/"
 cd "$out/deploy"
 if [[ ${2:-} == --online ]]; then exit 0; fi

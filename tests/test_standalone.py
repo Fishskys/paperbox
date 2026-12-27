@@ -128,17 +128,17 @@ def test_config_apply_checks_before_recreate(cli, tmp_path):
 def test_app_upgrade_previews_then_recreates_only_apps(cli, tmp_path):
     state = tmp_path / 'deploy/.state'
     installed = state / 'installed'
-    installed.write_text('0.9.3')
+    installed.write_text('0.10.0')
     cli('upgrade', '--dry-run')
-    assert installed.read_text() == '0.9.3'
+    assert installed.read_text() == '0.10.0'
     cli('upgrade', '--apply')
     calls = (tmp_path / 'calls').read_text()
     assert '--force-recreate api webui' in calls
     assert 'pg_dump' not in calls and ' run ' not in calls
-    assert installed.read_text().strip() == '0.10.0'
-    assert (next(state.glob('pre-upgrade-*')) / 'installed').read_text() == '0.9.3'
+    assert installed.read_text().strip() == '0.11.0'
+    assert (next(state.glob('pre-upgrade-*')) / 'installed').read_text() == '0.10.0'
     cli('rollback', '--apply')
-    assert installed.read_text().strip() == '0.9.3'
+    assert installed.read_text().strip() == '0.10.0'
 
 
 def test_restore_and_purge_guards(cli, tmp_path):
