@@ -1,4 +1,4 @@
-最终修改日期：2026-10-12
+最终修改日期：2026-12-27
 
 本文件定义了针对本仓库的核心协作准则与工程标准。所有参与本项目的 AI Agent 在执行开发、重构、审查或维护任务时，均须无条件遵守以下规范。
 
@@ -180,6 +180,19 @@ paperbox/
 - **零明文密码**：git跟踪代码库中严禁出现任何 API Key、数据库密码、私钥等机密数据。
 
 - **配置外置**：所有可变参数通过环境变量加载，必须在 `.env.example` 中维护最新键名与注释说明，保持默认值可用或带类型提示。
+
+#### 提交前敏感信息检查
+
+项目使用 `iyp` 配合 pre-commit 检查暂存文件中的密钥、凭证和本机隐私信息。首次开发时在仓库根目录安装工具并启用钩子：
+
+```bash
+uv tool install git+https://github.com/Fishskys/init_your_proj
+uv tool install pre-commit
+pre-commit install
+```
+
+使用 `pre-commit run` 手动检查暂存内容，使用 `iyp check --tracked .` 检查全部已跟踪文件。
+团队共享的误报规则见 [iyp.toml](iyp.toml)。IP 白名单仅限文档和网络防护测试中的固定样例。
 
 ### 5.2 统一日志与错误处理
 

@@ -71,18 +71,7 @@ uv run uvicorn app.main:app --host 0.0.0.0 --port 8077
 
 另开一个终端自检：`uv run python scripts/healthcheck.py`（五个依赖 + 应用 + 检索管道逐项检查，依赖就绪看 `degraded`），交互式接口文档在 <http://127.0.0.1:8077/docs>。
 
-### 提交前敏感信息检查
-
-项目使用 `iyp` 配合 pre-commit 检查暂存文件中的密钥、凭证和本机隐私信息。首次开发时安装工具并启用钩子：
-
-```bash
-uv tool install git+https://github.com/Fishskys/init_your_proj
-uv tool install pre-commit
-pre-commit install
-```
-
-手动检查当前暂存内容使用 `pre-commit run`；检查全部已跟踪文件使用 `iyp check --tracked .`。
-仓库根目录的 `iyp.toml` 是团队共享的误报策略，只白名单文档和网络防护测试中的固定样例。
+### 单元测试
 
 测试只守 API/MCP/CLI 的可观察行为及数据完整性，选择标准见[测试行为边界](docs/architecture/testing-policy.md)。
 运行完整单元测试使用 `uv run pytest`；测试不连接真实依赖服务。
