@@ -58,6 +58,10 @@ htmlcov/
 /MVP-SPEC.md
 /docs/*
 !/docs/architecture/
+!/docs/images/
+/docs/images/*
+!/docs/images/webui-search.png
+!/docs/images/webui-reader.png
 
 # 评测输入集保留，运行报告和本机导出不入库
 /evals/README.md
