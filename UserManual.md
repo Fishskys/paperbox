@@ -1,6 +1,6 @@
 # paperbox 用户手册
 
-适用版本：**0.11.0**。已有论文库请先读[升级指引](UPGRADING.md)，不要用新实例初始化已有数据卷。
+适用版本：**0.12.0**。已有论文库请先读[升级指引](UPGRADING.md)，不要用新实例初始化已有数据卷。
 
 | 你要做什么 | 从哪里开始 |
 |---|---|
@@ -140,7 +140,7 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8077
 |---|---|
 | 3) 容器 | `docker compose -f infra/docker-compose.yml ps` 确认数据库和检索服务均 `healthy`；`curl http://127.0.0.1:9200` 有响应 |
 | 5) 建表/索引 | `uv run python scripts/create_index.py` 回显索引名、字段与分词器；重复执行不报错 |
-| 6) 启动 | 日志出现 `paperbox 0.11.0 starting`；`curl http://127.0.0.1:8077/health` 确认必需依赖正常， `degraded` 为 `false`（`docling` 报 `disabled` 只说明 `DOCLING_URL` 为空，不算降级） |
+| 6) 启动 | 日志出现 `paperbox 0.12.0 starting`；`curl http://127.0.0.1:8077/health` 确认必需依赖正常， `degraded` 为 `false`（`docling` 报 `disabled` 只说明 `DOCLING_URL` 为空，不算降级） |
 
 一键自检（推荐）：
 
@@ -482,7 +482,7 @@ cd infra && docker compose --profile local-docling up -d docling
 
 **升级已有部署到新版本**（顺序别换）：
 
-> 升级到 **0.11.0** 请先读专门的 [升级指引](UPGRADING.md)；从 0.5.x 等旧部署升级还需核对历史迁移——
+> 升级到 **0.12.0** 请先读专门的 [升级指引](UPGRADING.md)；从 0.5.x 等旧部署升级还需核对历史迁移——
 > 里面有 API key 标识改 `prefix`、吊销即删除的迁移、以及“检索索引停在旧一代映射”的可操作性
 > 步骤。下面是通用顺序：
 

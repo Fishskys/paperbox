@@ -15,7 +15,7 @@ services:
   webui:
     profiles: [webui]
     build: ./frontend
-    image: paperbox/webui:0.11.0
+    image: paperbox/webui:0.12.0
     restart: unless-stopped
     logging:
       driver: json-file
@@ -32,7 +32,7 @@ services:
     # No depends_on: the static UI must start without starting the API.
   api:
     build: .
-    image: paperbox/api:0.11.0
+    image: paperbox/api:0.12.0
     container_name: paperbox-api
     volumes: ["settings:/srv/data/settings", "files:/srv/data/storage", "logs:/srv/logs/app"]
     restart: unless-stopped

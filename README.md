@@ -47,7 +47,9 @@ paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与
 ./paperbox start          # 等同于 start local，仅本机
 ```
 
-访问 <http://127.0.0.1:8089>，API 在 `127.0.0.1:8077`。已有服务占用端口时，先改 `deploy/.env`。模型配置可以留空。安装后在「系统管理 → 系统配置」管理模型、检索、导入与运维参数，向量维度可自动检测。详见[用户手册](UserManual.md)。已有论文库按[升级指引](UPGRADING.md)维护。
+访问 <http://127.0.0.1:8089>，API 在 `127.0.0.1:8077`。已有服务占用端口时，先改 `deploy/.env`。默认仅本机访问；需要局域网访问时执行 `./paperbox start lan`，鉴权设置不变。
+
+在线新装选择 `local-onnx` 时，首次启动自动配置向量和精排模型。也可留空启动，之后到「系统管理 → 系统配置 → 模型提供商」接入服务并检测维度。导入 PDF 并完成向量索引需要可用的向量服务。详见[用户手册](UserManual.md)。已有论文库按[升级指引](UPGRADING.md)维护。
 
 局域网访问使用 `./paperbox start lan`，API 和 WebUI 绑定 `0.0.0.0`。**不会修改鉴权**，关闭鉴权时任何可访问者都有管理员权限，请先限制访问来源。`./paperbox start local` 可恢复仅本机访问。
 
@@ -266,7 +268,7 @@ paperbox/
 
 ## 7. 声明
 
-本项目基于 [MIT License](LICENSE) 开源，版权归 Fishskys 所有；当前版本 **0.11.0**，变更历史见 [CHANGELOG.md](CHANGELOG.md)。
+本项目基于 [MIT License](LICENSE) 开源，版权归 Fishskys 所有；当前版本 **0.12.0**，变更历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 使用中遇到问题或有想法，欢迎提 [Issue](https://github.com/Fishskys/paperbox/issues) 与 Pull Request；
 如果它对你的工作有帮助，欢迎点一个 ⭐ [Star](https://github.com/Fishskys/paperbox)。
