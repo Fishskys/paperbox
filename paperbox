@@ -146,11 +146,30 @@ pull() {
 restore_settings() {
   dc run --rm --no-deps -T api sh -ec 'umask 077; cd /srv/data/settings; cat > runtime.tmp; mv runtime.tmp runtime.json' < "$1/runtime.json"
 }
+schema_revision() {
+  local revision
+  revision=$(dc exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U postgres -d paperbox -c 'SELECT version_num FROM alembic_version') || return 1
+  [[ $revision =~ ^[a-zA-Z0-9_]+$ ]] || return 1
+  printf '%s\n' "$revision"
+}
+require_schema() {
+  local actual
+  actual=$(schema_revision) || die 'Cannot verify a single database revision. No application switch permitted.'
+  [[ $actual == "$1" ]] || die 'Database revision changed. Application rollback blocked; review UPGRADING.md.'
+}
+head_query='from alembic.script import ScriptDirectory; print(ScriptDirectory("migrations").get_current_head())'
 rollback() {
   local dir
   [[ -s .state/rollback ]] || die 'No rollback snapshot.'
   dir=$(<.state/rollback)
   [[ $dir =~ ^\.state/pre-upgrade-[a-zA-Z0-9]+$ ]] && cmp -s "$dir/identity" .state/identity || die 'Wrong snapshot.'
+  [[ -s $dir/schema ]] || die 'Snapshot lacks a verified database revision. Manual recovery required.'
+  require_schema "$(<"$dir/schema")"
+  local previous
+  previous=$("$engine" run --rm --network none "$(<"$dir/api.image")" .venv/bin/python -c "$head_query")
+  [[ $previous == "$(<"$dir/schema")" ]] || die 'Rollback image is incompatible with this database.'
+  dc stop webui api
+  require_schema "$previous"
   cp "$dir/.env" "$dir/advanced.env" .
   restore_settings "$dir"
   export PB_API_IMAGE="$(<"$dir/api.image")" PB_WEB_IMAGE="$(<"$dir/webui.image")"
@@ -244,11 +263,20 @@ case $1 in
       "$version:$version") echo 'No version change.' ;;
       *) die 'Unknown migration. Review UPGRADING.md.' ;;
     esac
-    [[ ${2:-} != --dry-run ]] || exit 0
-    [[ ${2:-} == --apply ]] || die 'Use --dry-run or --apply after draining active jobs.'
+    [[ ${2:-} == --dry-run || ${2:-} == --apply ]] || die 'Use --dry-run or --apply after draining active jobs.'
     [[ $old != "$version" ]] || exit 0
     check
+    stage='database compatibility check'
+    current=$(dc exec -T api .venv/bin/python -c "$head_query")
+    require_schema "$current"
+    if [[ $2 == --dry-run ]]; then
+      echo "Running image and database match ($current). Target image checked before applying."
+      exit 0
+    fi
     load_images
+    validate
+    target=$(dc run --rm --no-deps -T api .venv/bin/python -c "$head_query")
+    [[ $current == "$target" ]] || die 'Target needs a different schema. No automatic migration or image switch; review UPGRADING.md.'
     dest=$(mktemp -d .state/pre-upgrade-XXXXXXXX)
     backup_settings "$dest"
     cp .env advanced.env .state/identity .state/installed "$dest/"
@@ -260,11 +288,14 @@ case $1 in
       "$engine" tag "$image" "$tag"
       echo "$tag" > "$dest/$service.image"
     done
+    require_schema "$current"
+    echo "$current" > "$dest/schema"
     echo "$dest" > .state/rollback
     if ! dc up -d --no-deps --force-recreate api webui || ! wait_ready; then
       rollback
       die 'Upgrade failed; restored previous images.'
     fi
+    require_schema "$target"
     echo "$version" > .state/installed ;;
   *) die 'Unknown command. Run ./paperbox help.' ;;
 esac
