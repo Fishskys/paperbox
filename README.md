@@ -42,10 +42,12 @@ paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与
 
 ```bash
 ./paperbox init
-./paperbox start
+./paperbox start          # 等同于 start local，仅本机
 ```
 
 访问 <http://127.0.0.1:8089>，API 在 `127.0.0.1:8077`。已有服务占用端口时，先改 `deploy/.env`。模型配置可以留空。安装后在「系统管理 → 系统配置」管理模型、检索、导入与运维参数，向量维度可自动检测。详见[用户手册](UserManual.md)。已有论文库按[升级指引](UPGRADING.md)维护。
+
+局域网访问使用 `./paperbox start lan`，API 和 WebUI 绑定 `0.0.0.0`。**不会修改鉴权**，关闭鉴权时任何可访问者都有管理员权限，请先限制访问来源。`./paperbox start local` 可恢复仅本机访问。
 
 `./paperbox doctor` 检查运行状态，`./paperbox logs api` 查看日志，`./paperbox stop` 停止服务并保留数据卷。不要删除 `deploy/.state`，其中包含卷归属和访问凭证。
 
@@ -109,7 +111,7 @@ uv run alembic upgrade head
 uv run python scripts/create_index.py
 
 # 5) 启动 API（AUTH_ENABLED=false 时读写均免鉴权，只在可信环境使用）
-uv run uvicorn app.main:app --host 0.0.0.0 --port 8077
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8077
 ```
 
 另开一个终端自检：`uv run python scripts/healthcheck.py`（五个依赖 + 应用 + 检索管道逐项检查，依赖就绪看 `degraded`），交互式接口文档在 <http://127.0.0.1:8077/docs>。

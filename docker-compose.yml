@@ -23,7 +23,7 @@ services:
         max-size: "50m"
         max-file: "5"
     ports:
-      - "${WEBUI_PORT:-8089}:80"
+      - "${PB_BIND_HOST:-127.0.0.1}:${WEBUI_PORT:-8089}:80"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
@@ -50,7 +50,7 @@ services:
       PAPER_API_PORT: "8077"
       STORAGE_LOCAL_PATH: /srv/data/storage
     ports:
-      - "8077:8077"
+      - "${PB_BIND_HOST:-127.0.0.1}:8077:8077"
     # 故意不设 healthcheck：本项目的依赖探测是只按需的（启动一次 + 调用 /health 时），
     # compose 的 healthcheck 是定时轮询，与该策略冲突。健康状态看 /health 的
     # `degraded` 字段或 scripts/healthcheck.py；进程崩溃由 restart 策略拉起。

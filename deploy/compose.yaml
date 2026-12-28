@@ -42,12 +42,12 @@ services:
       PAPER_API_HOST: 0.0.0.0
       PAPER_API_PORT: '8077'
       TZ: ${PB_TZ}
-    ports: ["127.0.0.1:${PB_API_PORT}:8077"]
+    ports: ["${PB_BIND_HOST:-127.0.0.1}:${PB_API_PORT}:8077"]
 
   webui:
     <<: *service
     image: ${PB_WEB_IMAGE:-localhost/paperbox/webui:0.11.0}
-    ports: ["127.0.0.1:${PB_WEB_PORT}:80"]
+    ports: ["${PB_BIND_HOST:-127.0.0.1}:${PB_WEB_PORT}:80"]
 
 volumes:
   logs: {}

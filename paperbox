@@ -12,7 +12,7 @@ backup_settings() {
 }
 case ${1:-help} in
   help|-h|--help)
-    echo 'paperbox init [--local-onnx] | pull | version | start | stop | restart | status | logs [service] | doctor | config check|apply | backup | restore BACKUP --apply | upgrade --dry-run|--apply | rollback --apply | uninstall [--purge PROJECT]'
+    echo 'paperbox init [--local-onnx] | pull | version | start [local|lan] | stop | restart | status | logs [service] | doctor | config check|apply | backup | restore BACKUP --apply | upgrade --dry-run|--apply | rollback --apply | uninstall [--purge PROJECT]'
     exit ;;
   version) echo "package $version; installed $(cat .state/installed 2>/dev/null || echo none)"; exit ;;
   init)
@@ -66,6 +66,19 @@ if [[ $PB_OBJECT_PASSWORD != local ]]; then
   deps+=(minio)
 fi
 if [[ -e .state/onnx ]]; then files+=(-f onnx.yaml); fi
+mode=local
+if [[ $1 == start ]]; then
+  [[ $# -le 2 ]] || die 'Use start [local|lan].'
+  mode=${2:-local}
+elif [[ -s .state/network ]]; then
+  mode=$(<.state/network)
+fi
+case $mode in
+  local) export PB_BIND_HOST=127.0.0.1 ;;
+  lan) export PB_BIND_HOST=0.0.0.0
+    echo 'LAN: API and WebUI listen on all IPv4 interfaces. Authentication is unchanged; restrict access with a firewall.' >&2 ;;
+  *) die 'Use start [local|lan].' ;;
+esac
 dc() { "${compose[@]}" -p "$project" "${files[@]}" "$@"; }
 service_id() {
   "$engine" ps -q --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1"
@@ -116,7 +129,7 @@ wait_ready() {
   stage='API and WebUI readiness'
   for ((i=0; i<30; i++)); do
     if doctor >/dev/null 2>&1; then
-      echo "Paperbox ready: http://127.0.0.1:$PB_WEB_PORT"
+      echo "Paperbox ready ($mode): http://127.0.0.1:$PB_WEB_PORT"
       return
     fi
     sleep 3
@@ -201,6 +214,7 @@ start() {
   stage='application startup'
   dc up -d api webui
   wait_ready
+  echo "$mode" > .state/network
   echo "$version" > .state/installed
 }
 case $1 in
@@ -220,7 +234,7 @@ case $1 in
     start ;;
   stop) dc down ;;
   restart) check; dc restart; wait_ready ;;
-  status) echo "Package $version; installed $(cat .state/installed 2>/dev/null || echo none); $engine; $project"; dc ps ;;
+  status) echo "Package $version; installed $(cat .state/installed 2>/dev/null || echo none); $engine; $project; $mode"; dc ps ;;
   logs) shift; dc logs --tail 100 "$@" ;;
   doctor) doctor ;;
   backup)

@@ -33,6 +33,7 @@ def cli(tmp_path):
     docker = tmp_path / 'docker'
     docker.write_text('''#!/bin/bash
 echo "$*" >> ../calls
+echo "$PB_BIND_HOST" >> ../binds
 case "$*" in
   *alembic_version*) echo "${DB_REV:-abc}" ;;
   *' run '*ScriptDirectory*) echo "${TARGET_REV:-abc}" ;;
@@ -155,6 +156,23 @@ def test_schema_mismatch_blocks_switch_and_rollback(cli, tmp_path):
     cli('rollback', '--apply', DB_REV='new', ok=False)
     assert 'stop webui api' not in (tmp_path / 'calls').read_text()
     assert (state / 'installed').read_text().strip() == '0.11.0'
+
+
+def test_network_scope_and_volumes(cli, tmp_path):
+    binds = tmp_path / 'binds'
+    config = tmp_path / 'deploy/advanced.env'
+    before = config.read_bytes()
+    cli('start', 'other', ok=False)
+    for args, expected in [(('start', 'lan'), '0.0.0.0'), (('config', 'apply'), '0.0.0.0'),
+                           (('start',), '127.0.0.1'), (('start', 'local'), '127.0.0.1')]:
+        cli(*args)
+        assert binds.read_text().splitlines()[-1] == expected
+    assert before == config.read_bytes()
+    for path in ('deploy/compose.yaml', 'docker-compose.yml'):
+        compose = (ROOT / path).read_text()
+        assert compose.count('${PB_BIND_HOST:-127.0.0.1}') == 2
+        assert 'files:/srv/data/storage' in compose and 'logs:/srv/logs/app' in compose
+        assert 'STORAGE_LOCAL_PATH: /srv/data/storage' in compose
 
 
 def test_onnx_setup_only_on_first_install(cli, tmp_path):
