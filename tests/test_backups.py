@@ -26,6 +26,37 @@ def client(tmp_path, monkeypatch):
         yield test
 
 
+def test_live_progress_and_completion(client, monkeypatch):
+    from threading import Event
+    from time import sleep
+
+    ready, finish = Event(), Event()
+
+    def save(archive, progress, **kwargs):
+        progress('备份全文与向量索引', 10, 40, '条')
+        ready.set()
+        assert finish.wait(5)
+        return {'documents': 40}
+
+    monkeypatch.setattr(backup_data, 'save', save)
+    base = '/api/admin/backups'
+    try:
+        assert client.post(base).status_code == 202
+        assert ready.wait(2)
+        state = client.get(base).json()
+        assert state['busy'] and state['elapsed_seconds'] >= 0
+        assert state['progress'] == {'completed': 10, 'total': 40, 'unit': '条'}
+        assert client.post(base).status_code == 409
+    finally:
+        finish.set()
+    for _ in range(100):
+        state = client.get(base).json()
+        if not state['busy']:
+            break
+        sleep(0.01)
+    assert not state['busy'] and state['message'] == '备份完成' and state['progress'] is None
+
+
 def test_rotation_and_daily_catchup(client):
     base = '/api/admin/backups'
     assert not backups.due(datetime.now())

@@ -26,13 +26,15 @@ def _tables():
             if table.name not in {'api_keys', 'managed_search_indices', 'cleanup_locks'}]
 
 
-def _copy(conn, archive, *, restore=False):
+def _copy(conn, archive, *, restore=False, progress=None):
     tables = _tables()
     with conn.connection.driver_connection.cursor() as cursor:
         if restore:
             names = sql.SQL(', ').join(sql.Identifier(t.name) for t in tables)
             cursor.execute(sql.SQL('TRUNCATE {}').format(names))
-        for table in tables:
+        for n, table in enumerate(tables):
+            if progress:
+                progress('备份数据库', n, len(tables), '张表')
             columns = sql.SQL(', ').join(sql.Identifier(c.name) for c in table.columns)
             direction = sql.SQL('FROM STDIN' if restore else 'TO STDOUT')
             command = sql.SQL('COPY {} ({}) {}').format(sql.Identifier(table.name), columns, direction)
@@ -51,12 +53,15 @@ def _schema(conn):
     return conn.scalar(text('SELECT version_num FROM alembic_version'))
 
 
-def _artifacts(archive):
+def _artifacts(archive, progress=None):
     root = settings.storage_local_path
     papers = path_for(root, settings.minio_bucket, 'papers')
     if not papers.exists():
         return
-    for paper in papers.iterdir():
+    directories = list(papers.iterdir())
+    for n, paper in enumerate(directories):
+        if progress:
+            progress('备份解析产物', n, len(directories), '个目录')
         if paper.is_symlink():
             raise ValueError('论文目录包含符号链接')
         for name in ('extracted', 'figures'):
@@ -88,10 +93,10 @@ def save(archive, progress, *, safety=False):
     with get_engine().begin() as conn:
         conn.exec_driver_sql('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
         schema = _schema(conn)
-        _copy(conn, archive)
+        _copy(conn, archive, progress=progress)
     archive.writestr('settings.json', json.dumps(runtime_config.read()[1]))
     progress('备份解析产物')
-    _artifacts(archive)
+    _artifacts(archive, progress)
     if not index:
         archive.writestr('mapping.json', json.dumps(build_mapping()['mappings']))
         archive.writestr('documents.jsonl', b'')
@@ -99,6 +104,7 @@ def save(archive, progress, *, safety=False):
     progress('备份全文与向量索引')
     client.indices.refresh(index=index)
     expected = client.count(index=index)['count']
+    progress('备份全文与向量索引', 0, expected, '条')
     mapping = client.indices.get_mapping(index=index)[index]['mappings']
     dimension = opensearch.mapping_embedding_dimension({'mappings': mapping})
     archive.writestr('mapping.json', json.dumps(mapping))
@@ -110,8 +116,8 @@ def save(archive, progress, *, safety=False):
                 raise ValueError('索引文档缺少完整向量')
             out.write((json.dumps([hit['_id'], source], ensure_ascii=False, separators=(',', ':')) + '\n').encode())
             count += 1
-            if count % 2000 == 0:
-                progress(f'备份索引 {count} / {expected}')
+            if count % 100 == 0 or count == expected:
+                progress('备份全文与向量索引', count, expected, '条')
     if count != expected or _index(client) != index:
         raise ValueError('索引发生变化，请重试')
     return dict(schema=schema, documents=count, bucket=settings.minio_bucket, dimension=dimension)
@@ -127,7 +133,7 @@ def _stage_index(client, archive, manifest, name, progress):
             for n, row in enumerate(stream):
                 identifier, source = json.loads(row)
                 if n % 2000 == 0:
-                    progress(f'恢复索引 {n} / {manifest["documents"]}')
+                    progress('恢复索引', n, manifest['documents'], '条')
                 yield {'_index': name, '_id': identifier, '_source': source}
 
     bulk(client, actions(), chunk_size=300, request_timeout=120)

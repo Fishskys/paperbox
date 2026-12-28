@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
+from time import monotonic
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -99,12 +100,19 @@ def records():
 
 
 def status():
-    return dict(_status, busy=_busy.locked(), backups=records(), schedule=schedule(),
+    snapshot = _status.copy()
+    started = snapshot.pop('started', None)
+    if started is not None:
+        snapshot['elapsed_seconds'] = int(monotonic() - started)
+    return dict(snapshot, busy=_busy.locked(), backups=records(), schedule=schedule(),
                 server_time=datetime.now().astimezone().isoformat())
 
 
-def _progress(message):
-    _status.update(message=message, failed=False)
+def _progress(message, completed=0, total=0, unit=''):
+    if message != _status.get('message'):
+        logger.info('backup stage: %s', message)
+    counts = dict(completed=completed, total=total, unit=unit) if total else None
+    _status.update(message=message, failed=False, progress=counts)
 
 
 def create(kind):
@@ -153,6 +161,8 @@ def accept(path):
 
 
 def _run(kind, identifier):
+    started = monotonic()
+    _status.update(started=started)
     try:
         with admit(exclusive=True) as allowed:
             stats = queue.stats()
@@ -171,8 +181,11 @@ def _run(kind, identifier):
     except Exception as exc:
         message = str(exc) if type(exc) is ValueError else f'{type(exc).__name__}，请检查服务日志和磁盘空间'
         logger.error('backup operation failed: %s (%s)', kind, type(exc).__name__)
-        _status.update(message=message, failed=True)
+        _status.update(message=message, failed=True, progress=None)
     finally:
+        elapsed = monotonic() - started
+        _status.update(started=None, elapsed_seconds=int(elapsed))
+        logger.info('backup operation ended: kind=%s failed=%s elapsed=%.2fs', kind, _status['failed'], elapsed)
         _busy.release()
 
 
@@ -180,6 +193,7 @@ def start(kind, identifier=None):
     global _task
     if not _busy.acquire(blocking=False):
         raise ValueError('已有备份或恢复任务执行中')
+    _status.update(elapsed_seconds=0, operation=kind)
     _progress('正在准备恢复' if identifier else '正在准备备份')
     _task = asyncio.create_task(asyncio.to_thread(_run, kind, identifier))
     return {'accepted': True}

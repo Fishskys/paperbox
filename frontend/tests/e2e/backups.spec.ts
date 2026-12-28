@@ -1,5 +1,31 @@
 import { expect, test } from "./fixtures";
 
+test("creation gives immediate feedback and polls stage progress after a transient error", async ({ page }) => {
+  let polls = 0;
+  let started = false;
+  let accept!: () => void;
+  const waiting = new Promise<void>(resolve => { accept = resolve; });
+  await page.route("**/api/admin/backups", async route => {
+    if (route.request().method() === "POST") {
+      await waiting;
+      started = true;
+      return route.fulfill({ status: 202, json: { accepted: true } });
+    }
+    if (started && ++polls === 1) return route.fulfill({ status: 503 });
+    const busy = started && polls === 2;
+    return route.fulfill({ json: { busy, failed: false, message: busy ? "备份全文与向量索引" : started ? "备份完成" : "",
+      elapsed_seconds: 65, progress: busy ? { completed: 10, total: 40, unit: "条" } : null,
+      schedule: { time: "03:00", enabled: false, keep: 7 }, server_time: "2026-12-28T08:00:00+08:00", backups: [] } });
+  });
+  await page.goto("/system/backups");
+  await page.getByRole("button", { name: "新建备份" }).click();
+  await expect(page.getByText("正在提交备份任务")).toBeVisible();
+  accept();
+  await expect(page.getByText(/10 \/ 40 条/)).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText("25%")).toBeVisible();
+  await expect(page.getByText(/备份完成/)).toBeVisible();
+});
+
 test("backup scheduling and explicit restore confirmation", async ({ page }) => {
   const calls: string[] = [];
   await page.route("**/api/admin/backups**", async route => {
