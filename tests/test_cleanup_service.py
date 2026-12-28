@@ -281,6 +281,39 @@ def test_live_index_cannot_count_as_the_separate_rollback_copy(db_session):
     assert "rollback" in registry.deletion_guard("old-copy")[1]
 
 
+def test_recycle_restore_and_duplicate(db_session):
+    from app.services import paper_service, metadata_identifiers
+    from app.search.hybrid import build_filters
+    paper = make_paper(db_session)
+    item = metadata_identifiers.upsert_identifier(db_session, paper_id=paper.id, scheme='doi', value='10.1234/test')
+    db_session.commit()
+    paper_service.purge_paper(db_session, paper)
+    assert service.deleted_papers(db_session)['papers'][0]['expires_at']
+    assert build_filters({'_trash': [paper.id]})[0]['bool']['must_not']
+    service.restore_paper(db_session, paper.id)
+    assert paper.status == 'INDEXED' and item.normalized_value == '10.1234/test'
+    paper_service.purge_paper(db_session, paper)
+    make_paper(db_session, fingerprint=paper.fingerprint)
+    db_session.commit()
+    with pytest.raises(service.CleanupError):
+        service.restore_paper(db_session, paper.id)
+    assert paper.deleted_at
+
+
+def test_expiry_excludes_legacy_and_recent(db_session, monkeypatch):
+    from app.workers.cleanup_scheduler import expire_trash
+    old = policy.now() - timedelta(days=31)
+    paper = make_paper(db_session, deleted_at=old, status='TRASH:INDEXED')
+    make_paper(db_session, deleted_at=old, status='DELETED')
+    make_paper(db_session, deleted_at=policy.now(), status='TRASH:INDEXED')
+    store = Store()
+    store.add(f'papers/{paper.id}/original.pdf')
+    monkeypatch.setattr(service, 'Resources', lambda s: Resources(s, store=store, client=Client()))
+    db_session.commit()
+    expire_trash(db_session)
+    assert not store.objects and service.deleted_papers(db_session)['total'] == 2
+
+
 def test_hard_purge_relational_closure_and_history_index_copies(db_session):
     paper = make_paper(db_session, deleted_at=policy.now(), status="DELETED")
     source = make_source(db_session, paper.id, "manual")

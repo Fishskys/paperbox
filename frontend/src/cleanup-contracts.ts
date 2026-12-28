@@ -46,5 +46,5 @@ export interface CleanupIndex {
   documents: number;
   display_size: string | null;
 }
-export interface DeletedPapers { total: number; papers: { id: string; title: string | null; deleted_at: string }[] }
+export interface DeletedPapers { total: number; retention_days: number; papers: { id: string; title: string | null; deleted_at: string; expires_at: string | null }[] }
 export interface CleanupHistory { total: number; jobs: MaintenanceJob[] }

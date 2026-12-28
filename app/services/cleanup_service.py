@@ -5,6 +5,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from app.core.config import settings
 
 from app.db.models import CleanupCandidate, CleanupReceipt, FigureExtractionRun, IngestionJob, Paper, PaperFigure
 from app.schemas.cleanup import CleanupIn
@@ -196,6 +197,10 @@ def execute(session, identifier, *, resources=None):
             with cleanup_indices.exclusive(session):
                 if datetime.fromisoformat(job.payload["expires_at"]) <= policy.now() or job.payload["policy_signature"] != policy.signature():
                     raise ValueError("preview expired or policy changed")
+                if job.payload['actor'] == 'trash':
+                    cutoff = policy.now() - timedelta(days=settings.trash_retention_days)
+                    if policy.aware(datetime.fromisoformat(candidate.detail['deleted_at'])) > cutoff:
+                        raise ValueError('paper retention period has not elapsed')
                 resources.remove(candidate)
                 candidate.state, candidate.error = "completed", None
                 session.commit()
@@ -223,4 +228,27 @@ def deleted_papers(session, *, offset=0, limit=20):
     query = select(Paper).where(Paper.deleted_at.is_not(None))
     total = session.scalar(select(func.count()).select_from(query.subquery()))
     rows = session.scalars(query.order_by(Paper.deleted_at).offset(offset).limit(limit))
-    return {"total": total, "papers": [{"id": row.id, "title": row.title, "deleted_at": row.deleted_at} for row in rows]}
+    days = settings.trash_retention_days
+    return {"total": total, "retention_days": days, "papers": [
+        {"id": row.id, "title": row.title, "deleted_at": row.deleted_at,
+         "expires_at": policy.aware(row.deleted_at) + timedelta(days=days) if row.status.startswith('TRASH:') else None}
+        for row in rows]}
+
+
+def restore_paper(session, paper_id):
+    paper = session.scalar(select(Paper).where(Paper.id == paper_id).with_for_update())
+    if not paper or not paper.deleted_at or not paper.status.startswith('TRASH:'):
+        raise CleanupError('该论文不在可恢复的回收站中')
+    if session.scalar(select(CleanupCandidate.id).where(CleanupCandidate.category == 'deleted_papers',
+            CleanupCandidate.resource_key == paper_id, CleanupCandidate.state.in_(['working', 'failed'])).limit(1)):
+        raise CleanupError('永久清理已开始，请检查清理报告')
+    paper.deleted_at = None
+    paper.status = paper.status.removeprefix('TRASH:')
+    for identifier in paper.identifiers:
+        identifier.normalized_value = identifier.normalized_value.removeprefix(f'trash:{paper.id}:')
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        session.rollback()
+        raise CleanupError('库中已有相同文件或标识符，未覆盖现有论文') from exc
+    return {'paper_id': paper_id}

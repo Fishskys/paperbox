@@ -35,6 +35,11 @@ def deleted_papers(offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le
     return service.deleted_papers(session, offset=offset, limit=limit)
 
 
+@router.post('/deleted-papers/{paper_id}/restore')
+def restore(paper_id: UUID, session: Session = Depends(get_db)):
+    return call(service.restore_paper, session, str(paper_id))
+
+
 @router.get("/indices")
 def indices(session: Session = Depends(get_db)):
     return call(service.list_indices, session)

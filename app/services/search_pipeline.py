@@ -176,6 +176,18 @@ def log_search(
         session.close()
 
 
+def trash_ids(session):
+    from sqlalchemy import select
+    from app.db.models import Paper
+
+    return list(session.scalars(select(Paper.id).where(Paper.deleted_at.is_not(None), Paper.status.like('TRASH:%'))))
+
+
+def _trash_ids():
+    with SessionLocal() as session:
+        return trash_ids(session)
+
+
 async def run_search(request: SearchRequest) -> SearchResponse:
     """Run one search request end to end (rewrite, retrieve, assemble, log).
 
@@ -195,12 +207,13 @@ async def run_search(request: SearchRequest) -> SearchResponse:
     retrieval_query = rewrite_outcome.rewritten if rewrite_outcome.applied else request.query
 
     telemetry: dict[str, Any] = {}
+    hidden = await asyncio.to_thread(_trash_ids)
     outcome = await asyncio.to_thread(
         search_service.search_papers,
         retrieval_query,
         request.mode,
         request.top_k,
-        filters,
+        {**(filters or {}), '_trash': hidden} if hidden else filters,
         rerank=request.rerank,
         telemetry=telemetry,
         facets=request.facets,

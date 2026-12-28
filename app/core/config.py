@@ -112,6 +112,7 @@ class Settings(BaseSettings):
     system_metrics_timeout_s: float = Field(default=3, ge=0.1, le=10, alias="SYSTEM_METRICS_TIMEOUT_S")
     system_log_scan_bytes: int = Field(default=8 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024, alias="SYSTEM_LOG_SCAN_BYTES")
     cleanup_auto_enabled: bool = Field(default=False, alias="CLEANUP_AUTO_ENABLED")
+    trash_retention_days: int = Field(default=30, ge=1, le=3650, alias="TRASH_RETENTION_DAYS")
     cleanup_interval_s: int = Field(default=3600, ge=60, alias="CLEANUP_INTERVAL_S")
     cleanup_preview_hours: int = Field(default=24, ge=1, le=168, alias="CLEANUP_PREVIEW_HOURS")
     cleanup_batch_size: int = Field(default=100, ge=1, le=1000, alias="CLEANUP_BATCH_SIZE")

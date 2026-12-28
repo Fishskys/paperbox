@@ -63,9 +63,10 @@ def snapshot(session, store, client, paper):
     indices = []
     for info in registry.list():
         count = int(registry.client.count(index=info["name"], body={"query": {"term": {"paper_id": paper.id}}})["count"])
-        if count and not info["owned"]:
+        live = info['compatible'] and settings.opensearch_alias in info['aliases']
+        if count and not (info["owned"] or live):
             raise ValueError("paper documents remain in an unclaimed index; confirm index ownership first")
-        if info["owned"]:
+        if info["owned"] or live:
             indices.append({"name": info["name"], "index_uuid": info["index_uuid"], "cluster_uuid": info["cluster_uuid"], "documents": count})
     return {"paper_id": paper.id, "deleted_at": paper.deleted_at.isoformat(), "database_revision": database_revision(session, paper.id),
         "buckets": sorted(b for b in buckets if b), "objects": sorted(objects, key=lambda value: (value["bucket"], value["key"])),

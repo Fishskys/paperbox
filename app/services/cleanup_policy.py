@@ -28,6 +28,7 @@ def digest(value):
 def policy():
     return {
         "automatic": settings.cleanup_auto_enabled,
+        "trash_retention_days": settings.trash_retention_days,
         "automatic_categories": ["app_logs", "search_logs", "jobs", "figure_history", "orphan_records"],
         "interval_s": settings.cleanup_interval_s,
         "preview_hours": settings.cleanup_preview_hours,

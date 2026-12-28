@@ -408,9 +408,8 @@ def register(server: MCPServer) -> None:
             name="paper_delete",
             title="Delete a paper",
             description=(
-                "Remove one paper from the corpus: its indexed chunks, its stored "
-                "files, and the paper itself (soft delete -- the row is kept, "
-                "consistent with REST). It defaults to dry_run=true and only reports "
+                "Move one paper to the recycle bin. Files and vectors are retained "
+                "until permanent removal. It defaults to dry_run=true and only reports "
                 "what would go; pass dry_run=false to actually delete. This is the one "
                 "call in this toolset that cannot be undone from MCP. "
                 'Example: paper_delete(paper_id="...", dry_run=true)'

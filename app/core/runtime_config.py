@@ -60,6 +60,7 @@ GROUPS = {
         'figure_max_temp_bytes': '临时空间上限（字节）',
     },
     '清理与保留': {
+        'trash_retention_days': '论文回收站保留（天）',
         'cleanup_auto_enabled': '自动清理', 'cleanup_interval_s': '清理间隔（秒）',
         'cleanup_preview_hours': '预览有效期（小时）', 'cleanup_batch_size': '每批清理条数',
         'cleanup_scan_limit': '扫描上限', 'cleanup_log_days': '日志保留（天）',

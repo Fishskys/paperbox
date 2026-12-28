@@ -354,39 +354,18 @@ def delete_preview(session: Session, paper: Paper) -> DeletePreview:
 
 
 def purge_paper(session: Session, paper: Paper) -> PurgeOutcome:
-    """Delete a paper everywhere, in the order the REST endpoint documents.
-
-    Chunks out of OpenSearch -> objects out of object storage -> soft delete in
-    PostgreSQL. Both purge steps are idempotent, so a failure leaves the paper
-    visible and the caller can simply retry instead of facing a half-deleted paper.
-    Exceptions propagate unchanged (:class:`SearchIndexError`,
-    :class:`ObjectStorageError`): mapping them to HTTP 503 or an MCP error is the
-    surface's job.
-    """
-    from app.search import opensearch
-    from app.services import object_storage
+    """Move to trash without rewriting the index or touching stored files."""
     from app.services import paper_tasks
 
     paper = paper_tasks.require_idle(session, paper.id)
-    removed_chunks = opensearch.delete_by_paper_id(paper.id)
-    from app.services.figure_service import invalidate_for_purge
-    invalidate_for_purge(session, paper)
-    removed_objects = object_storage.delete_prefix(paper.id)
-    soft_delete_paper(session, paper)
+    paper.status = 'TRASH:' + paper.status
+    paper.deleted_at = datetime.now(timezone.utc)
+    # Release unique identifiers for reimport without losing provenance links.
+    for identifier in paper.identifiers:
+        identifier.normalized_value = f'trash:{paper.id}:{identifier.normalized_value}'
     session.commit()
-    logger.info(
-        "paper purged",
-        extra={
-            "extra_fields": {
-                "paper_id": paper.id,
-                "chunks_removed": removed_chunks,
-                "objects_removed": removed_objects,
-            }
-        },
-    )
-    return PurgeOutcome(
-        paper_id=paper.id, chunks_removed=removed_chunks, objects_removed=removed_objects
-    )
+    logger.info('paper moved to trash: %s', paper.id)
+    return PurgeOutcome(paper_id=paper.id, chunks_removed=0, objects_removed=0)
 
 
 def get_paper(session: Session, paper_id: str) -> Paper | None:

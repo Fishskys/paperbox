@@ -539,7 +539,7 @@ export default function PaperManagement({
       >
         {error && <Failure message={error} />}
         {action?.kind === "delete" && (
-          <p>删除论文：{document.title || document.paper_id}</p>
+          <p>移入回收站：{document.title || document.paper_id}。保留期内可在系统清理中恢复，到期后将永久删除原件。</p>
         )}
         {action?.kind === "reindex" && (
           <p>将重新解析原文、切块并计算向量，处理完成后更新检索索引。</p>

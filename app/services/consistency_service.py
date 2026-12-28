@@ -574,10 +574,8 @@ def _compare_paper(
     )
 
     if row.deleted:
-        # Deletion purges documents and objects inline (``DELETE /api/papers/{id}``)
-        # while the ``paper_files`` rows stay behind on purpose (soft delete), so a
-        # file without its object is the *expected* state here. The only thing worth
-        # reporting is what the purge left behind.
+        if row.status.startswith('TRASH:'):
+            return None  # Retained files and vectors belong to the recycle bin.
         issues: list[str] = []
         # Residue means *any* leftover object, cache artifacts included: the
         # delete path purges the whole ``papers/<id>/`` prefix.

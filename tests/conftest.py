@@ -74,6 +74,11 @@ from app.db.models import Base
 _DIALECT_TYPES = ((JSONB, JSON()), (UUID, sqlalchemy.String(36)))
 
 
+@pytest.fixture(autouse=True)
+def _isolate_search_trash(monkeypatch):
+    monkeypatch.setattr('app.services.search_pipeline._trash_ids', lambda: [])
+
+
 def _translate(column) -> None:
     for source, replacement in _DIALECT_TYPES:
         if isinstance(column.type, source):

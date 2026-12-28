@@ -61,6 +61,15 @@ export default function Cleanup() {
     await task.submit({ ...currentScope, dry_run: false, preview_job_id: task.job.job_id });
     setRefresh(value => value + 1);
   }
+  async function restore(id: string) {
+    setError("");
+    try {
+      await post(`${base}/deleted-papers/${id}/restore`, {});
+      setPapers(ids => ids.filter(value => value !== id)); invalidate();
+      if (deleted.data?.papers.length === 1 && page > 1) setPage(page - 1);
+      setRefresh(v => v + 1);
+    } catch (e) { setError(errorMessage(e)); }
+  }
   async function claimIndex() {
     if (!claim) return;
     setClaiming(true); setError("");
@@ -97,16 +106,19 @@ export default function Cleanup() {
         ]} />
         <Table rowKey="key" pagination={false} dataSource={Object.entries(policy.data.days).map(([key, days]) => ({ key, days }))}
           columns={[{ title: "数据", render: (_, row) => names[row.key] || (row.key === "failed_jobs" ? "失败任务" : row.key) }, { title: "保留天数", dataIndex: "days" }]} />
-        <Alert type="info" showIcon title="元数据来源、字段历史和人工决定长期保留。永久删除论文与淘汰索引始终需要单独确认。" />
+        <Alert type="info" showIcon title="回收站到期自动清理。提前永久删除与淘汰索引需要单独确认。" />
         <Table rowKey="key" pagination={false} dataSource={policy.data.manual_only.map(key => ({ key }))} columns={[{ title: "外部运维范围", render: (_, row) => manualNames[row.key] || row.key }]} />
       </> },
       { key: "cleanup", label: "清理预览", children: ordinary },
-      { key: "deleted", label: "永久删除", children: <>
-        <Alert type="warning" showIcon title="永久删除会移除论文、原文、图片、元数据历史和已登记索引中的副本，无法撤销。" />
+      { key: "deleted", label: "回收站", children: <>
+        <Alert type="warning" showIcon title={`保留 ${deleted.data?.retention_days ?? '…'} 天，到期后永久删除论文、原文、图片、元数据历史和索引副本。`} />
         <Table rowKey="id" loading={deleted.loading} dataSource={deleted.data?.papers || []} scroll={{ x: 650 }}
           rowSelection={{ selectedRowKeys: papers, preserveSelectedRowKeys: true, onChange: keys => { setPapers(keys.map(String)); invalidate(); }, getCheckboxProps: () => ({ disabled: task.active }) }}
           pagination={{ current: page, pageSize: 20, total: deleted.data?.total || 0, showSizeChanger: false, onChange: setPage }}
-          columns={[{ title: "标题", dataIndex: "title" }, { title: "论文 ID", dataIndex: "id" }, { title: "删除时间", dataIndex: "deleted_at" }]} />
+          columns={[{ title: "标题", render: (_, row) => row.title || row.id },
+            { title: "删除时间", render: (_, row) => new Date(row.deleted_at).toLocaleString() },
+            { title: "到期时间", render: (_, row) => row.expires_at ? new Date(row.expires_at).toLocaleString() : "历史删除记录" },
+            { title: "操作", render: (_, row) => row.expires_at && <Button disabled={task.active} onClick={() => void restore(row.id)}>恢复</Button> }]} />
         <Button danger icon={<ScanLine size={16} />} disabled={!papers.length || papers.length > 100 || task.active} onClick={() => void preview(["deleted_papers"], { paper_ids: papers })}>预览永久删除（{papers.length}）</Button>
       </> },
       { key: "indices", label: "索引归属", children: <>

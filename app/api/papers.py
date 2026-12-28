@@ -451,14 +451,7 @@ def rollback_paper_metadata(
 @router.delete("/{paper_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_write)],
     responses={409: {"description": "Paper has an active content task or was concurrently deleted"}})
 def delete_paper(paper_id: str, session: Session = Depends(get_db)) -> Response:
-    """Delete a paper everywhere, following plan section 23.
-
-    Order: load from PostgreSQL -> drop the paper's chunk documents from
-    OpenSearch -> remove the stored objects from MinIO -> mark the paper deleted
-    in PostgreSQL. Both purge steps are idempotent (missing documents/objects are
-    tolerated), so if one of them fails the paper stays visible and the caller can
-    simply retry the same request instead of ending up half-deleted.
-    """
+    """Move to the recycle bin; files and vectors survive until permanent removal."""
     paper = _load_paper(session, paper_id)
     try:
         papers.purge_paper(session, paper)

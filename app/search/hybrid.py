@@ -235,6 +235,9 @@ def build_filters(filters: Mapping[str, Any] | None = None) -> list[dict[str, An
 
     clauses: list[dict[str, Any]] = []
 
+    if hidden := filters.get('_trash'):
+        clauses.append({'bool': {'must_not': [{'terms': {'paper_id': hidden}}]}})
+
     year_from = _as_int(filters.get("year_from"))
     year_to = _as_int(filters.get("year_to"))
     if year_from is not None or year_to is not None:

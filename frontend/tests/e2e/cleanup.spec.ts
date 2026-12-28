@@ -38,7 +38,7 @@ test("cleanup preview survives reload, confirms execution and hides destructive 
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1].preview_job_id).toBe("cleanup-1");
   await expect(page.getByText(/执行：可清理 0，已清理 1/)).toBeVisible();
-  await page.getByRole("tab", { name: "永久删除", exact: true }).click();
+  await page.getByRole("tab", { name: "回收站", exact: true }).click();
   await page.getByRole("row").filter({ hasText: "Discarded timing paper" }).getByRole("checkbox").check();
   await page.getByRole("button", { name: "预览永久删除（1）", exact: true }).click();
   await expect(page.getByRole("button", { name: "执行本次预览", exact: true })).toBeEnabled();
