@@ -227,7 +227,7 @@ def list_jobs(session, *, offset=0, limit=20):
 def deleted_papers(session, *, offset=0, limit=20):
     query = select(Paper).where(Paper.deleted_at.is_not(None))
     total = session.scalar(select(func.count()).select_from(query.subquery()))
-    rows = session.scalars(query.order_by(Paper.deleted_at).offset(offset).limit(limit))
+    rows = session.scalars(query.order_by(Paper.deleted_at.desc(), Paper.id.desc()).offset(offset).limit(limit))
     days = settings.trash_retention_days
     return {"total": total, "retention_days": days, "papers": [
         {"id": row.id, "title": row.title, "deleted_at": row.deleted_at,

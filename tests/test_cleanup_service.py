@@ -281,6 +281,16 @@ def test_live_index_cannot_count_as_the_separate_rollback_copy(db_session):
     assert "rollback" in registry.deletion_guard("old-copy")[1]
 
 
+def test_recycle_newest_first_across_pages(db_session):
+    now = policy.now()
+    older = make_paper(db_session, deleted_at=now - timedelta(days=1))
+    newest = make_paper(db_session, deleted_at=now)
+    same_time = make_paper(db_session, deleted_at=now)
+    expected = sorted([newest.id, same_time.id], reverse=True) + [older.id]
+    assert [service.deleted_papers(db_session, offset=i, limit=1)['papers'][0]['id']
+            for i in range(3)] == expected
+
+
 def test_recycle_restore_and_duplicate(db_session):
     from app.services import paper_service, metadata_identifiers
     from app.search.hybrid import build_filters
