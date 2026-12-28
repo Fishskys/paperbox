@@ -215,3 +215,28 @@ def test_runtime_without_local_engine_still_measures_backend(tmp_path, monkeypat
     result = metrics.snapshot()
     assert result.backend.rss_bytes == 100 * 1024
     assert all(value.source == "unavailable" and value.rss_bytes is None for value in result.dependencies.values())
+def test_log_expiry_and_default(tmp_path, monkeypatch):
+    import logging
+    import os
+    import time
+    from app.core.config import Settings, settings
+    from app.core.logging import _ApplicationLog
+
+    monkeypatch.delenv('LOG_FILE', raising=False)
+    assert Settings(_env_file=None).log_file == 'logs/app/paperbox.log'
+    monkeypatch.setattr(settings, 'cleanup_log_days', 3)
+    path = tmp_path / 'paperbox.log'
+    for name, days in [('paperbox.log', 1), ('paperbox.log.1', 6), ('other.log', 6)]:
+        file = tmp_path / name
+        file.write_text('old')
+        stamp = time.time() - days * 86400
+        os.utime(file, (stamp, stamp))
+    handler = _ApplicationLog(path, maxBytes=1024, backupCount=5)
+    try:
+        handler.handle(logging.LogRecord('test', logging.INFO, '', 0, 'new', (), None))
+    finally:
+        handler.close()
+    assert path.read_text().strip() == 'new'
+    assert (tmp_path / 'paperbox.log.1').read_text() == 'old'
+    assert not (tmp_path / 'paperbox.log.2').exists()
+    assert (tmp_path / 'other.log').exists()

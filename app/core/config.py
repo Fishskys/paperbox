@@ -101,7 +101,7 @@ class Settings(BaseSettings):
     metadata_sync_interval_s: float = Field(default=5, gt=0, alias="METADATA_SYNC_INTERVAL_S")
     metadata_sync_batch_size: int = Field(default=20, ge=1, le=200, alias="METADATA_SYNC_BATCH_SIZE")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
-    log_file: str = Field(default="", alias="LOG_FILE")
+    log_file: str = Field(default="logs/app/paperbox.log", alias="LOG_FILE")
     log_max_bytes: int = Field(default=50 * 1024 * 1024, ge=1024, alias="LOG_MAX_BYTES")
     log_backup_count: int = Field(default=5, ge=1, le=100, alias="LOG_BACKUP_COUNT")
     system_container_runtime: str = Field(default="auto", pattern="^(auto|podman|docker|disabled)$", alias="SYSTEM_CONTAINER_RUNTIME")

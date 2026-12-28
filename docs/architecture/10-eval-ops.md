@@ -290,7 +290,7 @@ create_index.py: ensure_index → _reindex(wait_for_completion=false) → wait_f
 - **无指标阈值门禁**：评测退出码只反映“有没有 HTTP 失败”，不反映指标是否达标（`scripts/eval.py` 的 `main()`），回归需要人读报告。
 - **评测串行执行**：查询 × mode × rerank 逐次调用（`scripts/eval.py` 的 `main()`），基线 300 次调用、开启精排时单次可达 ≈20–31s（[project.md](../progress/project.md), 488`）。
 - **`report-placeholder.*` 仅留档**：那是 6 篇语料时的占位跑，不可与基线直接比较（[README.md](../../evals/README.md)）。
-- **日志无轮转**：`logs/app/paperbox-api.log` 已 61 万字节级，仓库没有轮转/清理策略；`logs/` 整体 gitignore（`.gitignore:24`）。
+- **日志轮转**：API 文件日志按日和大小轮转，容器使用独立卷。保留策略与查询范围见[数据与日志](15-data-and-logs.md)。
 - **数据目录口径不一致（未确认）**：`infra/.env` 实测 `POSTGRES_DATA_DIR=/var/lib/paperbox-data/pg`，而其余三个数据目录变量指向 `<仓库同级>/paperbox-data\{…}`。差异原因未核实（未跑 `docker compose config` 验证解析结果）。
 - **`healthcheck.py` 的 DSN 解析未确认**：读到的是 `host_port(env.get("POSTGRES_DSN", …)[-1])`（`scripts/healthcheck.py`），`[-1]` 的语义无法自文本解释——疑似读取工具对凭据片段做了脱敏遮盖，未在真机验证其实际行为。
 - **`purge_deleted.py` 的边界 + 标注质量无工具**：前者只处理 `deleted_at` 非空的论文，报告里 `0 chunk doc(s)` 不代表异常；后者靠 `queries-spec.json` 的 `note` 人工把关，仓库没有标注审计工具（[README.md](../../evals/README.md)）。

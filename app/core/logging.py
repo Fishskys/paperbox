@@ -15,7 +15,9 @@ import json
 import logging
 from logging.handlers import RotatingFileHandler
 import sys
+import time
 from contextvars import ContextVar
+from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
@@ -109,7 +111,34 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 
-def configure_logging(level: str | None = None, *, json_output: bool = False) -> None:
+class _ApplicationLog(RotatingFileHandler):
+    """Keep the numbered archives used by the log viewer; expire on first write each day."""
+
+    _day = None
+
+    def shouldRollover(self, record: logging.LogRecord) -> bool:
+        today = time.localtime(record.created)[:3]
+        if today != self._day:
+            self._day = today
+            path = Path(self.baseFilename)
+            cutoff = record.created - settings.cleanup_log_days * 86400
+            for archive in path.parent.iterdir():
+                suffix = archive.name.removeprefix(path.name + '.')
+                if suffix == archive.name or not suffix.isdecimal() or archive.is_symlink():
+                    continue
+                if archive.is_file() and archive.stat().st_mtime < cutoff:
+                    archive.unlink(missing_ok=True)
+            current = path.stat()
+            if current.st_size and time.localtime(current.st_mtime)[:3] != today:
+                if current.st_mtime < cutoff:
+                    self.stream.seek(0)
+                    self.stream.truncate()
+                else:
+                    return True
+        return super().shouldRollover(record)
+
+
+def configure_logging(level: str | None = None, *, json_output: bool = False, file_output: bool = True) -> None:
     """Configure the root logger once per process."""
     global _CONFIGURED
 
@@ -132,14 +161,14 @@ def configure_logging(level: str | None = None, *, json_output: bool = False) ->
         if isinstance(existing, RotatingFileHandler):
             existing.close()
     root.addHandler(handler)
-    if settings.log_file:
+    if file_output and settings.log_file:
         from app.core.config import REPO_ROOT
         path = REPO_ROOT / settings.log_file
         log_root = REPO_ROOT / "logs" / "app"
         if path.parent.resolve() != log_root.absolute() or path.is_symlink():
             raise ValueError("LOG_FILE must name a regular file directly under logs/app")
         log_root.mkdir(parents=True, exist_ok=True)
-        rotating = RotatingFileHandler(path, maxBytes=settings.log_max_bytes,
+        rotating = _ApplicationLog(path, maxBytes=settings.log_max_bytes,
             backupCount=settings.log_backup_count, encoding="utf-8")
         rotating.addFilter(RequestIdFilter())
         rotating.setFormatter(handler.formatter)
@@ -159,5 +188,5 @@ def configure_logging(level: str | None = None, *, json_output: bool = False) ->
 def get_logger(name: str) -> logging.Logger:
     """Return a module logger, configuring logging on first use."""
     if not _CONFIGURED:
-        configure_logging()
+        configure_logging(file_output=False)
     return logging.getLogger(name)

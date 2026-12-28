@@ -30,6 +30,8 @@ RSS 是驻留物理内存，进程合计可能重复计算共享页；仅当所�
 
 ## 日志查询与导出
 
+源码及容器的 API 默认将日志同时写入标准输出和 `logs/app/paperbox.log`，容器挂载独立 `logs` 卷。`LOG_FILE` 显式留空关闭文件输出。按日或 `LOG_MAX_BYTES` 轮转，首次跨日写入时按 `CLEANUP_LOG_DAYS` 清理过期的编号日志，`LOG_BACKUP_COUNT` 是独立的历史份数上限。此行为不依赖系统清理定时任务。
+
 `GET /api/admin/observability/logs` 返回最近日志中的筛选结果；`GET /api/admin/observability/logs/export` 导出同一筛选条件下整个扫描窗口内的 JSON 报告，而非仅当前页。两者均需要 admin，支持：
 
 | 参数 | 语义 |
