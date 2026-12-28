@@ -419,7 +419,9 @@ class Housekeeping:
     async def _loop(self) -> None:
         while True:
             try:
-                report = await asyncio.to_thread(self._runner)
+                from app.core.maintenance_gate import admit
+                with admit() as allowed:
+                    report = await asyncio.to_thread(self._runner) if allowed else None
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001 - the loop must survive anything

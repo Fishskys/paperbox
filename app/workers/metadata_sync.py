@@ -20,7 +20,10 @@ def _pass() -> None:
 async def _loop() -> None:
     while True:
         try:
-            await asyncio.to_thread(_pass)
+            from app.core.maintenance_gate import admit
+            with admit() as allowed:
+                if allowed:
+                    await asyncio.to_thread(_pass)
         except asyncio.CancelledError:
             raise
         except Exception:

@@ -29,6 +29,9 @@ from app.api import metadata as metadata_api
 from app.api import maintenance as maintenance_api
 from app.api import runtime_settings as runtime_settings_api
 from app.api import cleanup as cleanup_api
+from app.api import backups as backups_api
+from app.core.maintenance_gate import MaintenanceGate
+from app.services import backups
 from app.api import observability as observability_api
 from app.api import papers as papers_api
 from app.api import search as search_api
@@ -116,6 +119,7 @@ async def lifespan(_: FastAPI):
     housekeeping.start()
     cleanup_scheduler.start()
     metadata_sync.start()
+    backups.launch()
     if mcp_server is not None:
         # The MCP session manager has to be entered by the *host* app: a mounted
         # sub-application's own lifespan never runs, and without this line the
@@ -124,6 +128,7 @@ async def lifespan(_: FastAPI):
             yield
     else:
         yield
+    await backups.stop()
     await metadata_sync.stop()
     await cleanup_scheduler.stop()
     await housekeeping.stop()
@@ -207,6 +212,8 @@ class BodyLimitMiddleware:
         content_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
         is_json = content_type == "application/json"
         limit = MAX_JSON_BODY_BYTES if is_json else MAX_TOTAL_BODY_BYTES
+        if scope['path'] == '/api/admin/backups/import' and content_type == 'application/octet-stream':
+            limit = 128 * 1024**3
 
         declared = headers.get("content-length", "")
         if declared.isdigit() and int(declared) > limit:
@@ -310,6 +317,7 @@ class AuthContextMiddleware:
 # Outermost: every /api request gets its identity resolved (and its log prefix
 # bound) before any dependency or handler runs.
 app.add_middleware(AuthContextMiddleware)
+app.add_middleware(MaintenanceGate)
 
 app.include_router(health_api.router)
 app.include_router(auth_api.router)
@@ -322,6 +330,7 @@ app.include_router(metadata_api.router)
 app.include_router(maintenance_api.router)
 app.include_router(runtime_settings_api.router)
 app.include_router(cleanup_api.router)
+app.include_router(backups_api.router)
 app.include_router(observability_api.router)
 app.include_router(search_api.router)
 app.include_router(search_logs_api.router)

@@ -24,6 +24,7 @@ logs/
 *.log
 *.log.*
 *.dump
+*.pbbackup
 *.sql.gz
 *.sqlite
 *.sqlite3
