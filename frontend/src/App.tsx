@@ -52,6 +52,7 @@ const JobsPage = lazy(() => import("./pages/Jobs"));
 const DataCheckPage = lazy(() => import("./pages/DataCheck"));
 const MaintenancePage = lazy(() => import("./pages/Maintenance"));
 const CleanupPage = lazy(() => import("./pages/Cleanup"));
+const BackupsPage = lazy(() => import("./pages/Backups"));
 const SystemSettings = lazy(() => import("./pages/SystemSettings"));
 
 const groups = [
@@ -97,6 +98,7 @@ const groups = [
     icon: ShieldCheck,
     items: [
       { label: "数据与日志", path: "/system/observability" },
+      { label: "备份与恢复", path: "/system/backups" },
       { label: "数据检查", path: "/system/data" },
       { label: "索引维护", path: "/system/index" },
       { label: "元数据维护", path: "/system/metadata" },
@@ -290,6 +292,7 @@ function Workspace() {
                         <Route path="/system/index" element={<MaintenancePage key="index" kind="index" />} />
                         <Route path="/system/metadata" element={<MaintenancePage key="metadata" kind="metadata" />} />
                         <Route path="/system/cleanup" element={<CleanupPage />} />
+                        <Route path="/system/backups" element={<BackupsPage />} />
                         <Route path="/system/settings" element={<SystemSettings />} />
                         <Route path="/system/observability" element={<Observability />} />
                         <Route path="/system/status" element={<LegacyRoute to="/system/observability" />} />

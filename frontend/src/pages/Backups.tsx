@@ -2,7 +2,7 @@ import { Alert, Button, Form, Input, InputNumber, Modal, Space, Switch, Table, T
 import { ArchiveRestore, Download, Plus, RefreshCw, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { authHeaders, errorMessage, post, request, useCredentialRevision } from "../api";
-import { Failure } from "../components";
+import { Failure, PageHeader } from "../components";
 
 const base = "/api/admin/backups";
 const kinds = { manual: "手动", scheduled: "定时", imported: "导入", safety: "恢复前" };
@@ -57,6 +57,7 @@ export default function Backups() {
     finally { setPending(false); }
   }
   return <Space orientation="vertical" size="middle" style={{ width: "100%", display: "flex" }}>
+    <PageHeader title="备份与恢复" />
     <Space wrap>
       <Button type="primary" icon={<Plus size={16} />} disabled={!data || busy} onClick={() => void run(() => post(base, {}))}>新建备份</Button>
       <Button icon={<Upload size={16} />} disabled={!data || busy} onClick={() => file.current?.click()}>导入备份</Button>
