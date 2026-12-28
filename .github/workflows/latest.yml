@@ -1,0 +1,64 @@
+name: Promote stable GHCR images
+on:
+  release:
+    types: [published]
+  workflow_run:
+    workflows: [Build standalone images]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency: ghcr-latest
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  promote:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Select latest stable release
+        id: stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ github.event.release.tag_name || github.event.workflow_run.head_branch }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
+          [[ -z $CANDIDATE || $CANDIDATE == "$tag" ]] || exit 0
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - name: Verify both public images before promotion
+        if: steps.stable.outputs.version
+        env:
+          VERSION: ${{ steps.stable.outputs.version }}
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for name in api webui; do
+            image="$repo/$name:$VERSION"
+            docker pull "$image"
+            docker inspect --type=image --format '{{index .RepoDigests 0}}' "$image" > "$RUNNER_TEMP/$name.ref"
+          done
+          docker run --rm --network none "$repo/api:$VERSION" .venv/bin/python -c 'import app.main, app, sys; assert app.__version__ == sys.argv[1]' "$VERSION"
+          docker run --rm "$repo/webui:$VERSION" nginx -t
+      - name: Tag verified manifests and check anonymous pulls
+        if: steps.stable.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.stable.outputs.version }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ $tag == "v$VERSION" ]] || exit 0
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for name in api webui; do
+            docker buildx imagetools create --prefer-index=false -t "$repo/$name:latest" "$(<"$RUNNER_TEMP/$name.ref")"
+          done
+          docker logout ghcr.io
+          for name in api webui; do
+            docker pull "$repo/$name:latest"
+            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$repo/$name:latest" | grep -Fx -f "$RUNNER_TEMP/$name.ref"
+          done
