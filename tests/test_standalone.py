@@ -34,6 +34,9 @@ def cli(tmp_path):
     docker.write_text('''#!/bin/bash
 echo "$*" >> ../calls
 case "$*" in
+  *alembic_version*) echo "${DB_REV:-abc}" ;;
+  *' run '*ScriptDirectory*) echo "${TARGET_REV:-abc}" ;;
+  *ScriptDirectory*) echo abc ;;
   *'service=api') echo api ;;
   *'service=webui') echo webui ;;
   'port api '*) echo 127.0.0.1:8077 ;;
@@ -134,11 +137,24 @@ def test_app_upgrade_previews_then_recreates_only_apps(cli, tmp_path):
     cli('upgrade', '--apply')
     calls = (tmp_path / 'calls').read_text()
     assert '--force-recreate api webui' in calls
-    assert 'pg_dump' not in calls and ' run ' not in calls
+    assert 'pg_dump' not in calls and 'alembic upgrade' not in calls
+    assert 'alembic_version' in calls and 'ScriptDirectory' in calls
     assert installed.read_text().strip() == '0.11.0'
     assert (next(state.glob('pre-upgrade-*')) / 'installed').read_text() == '0.10.0'
     cli('rollback', '--apply')
     assert installed.read_text().strip() == '0.10.0'
+
+
+def test_schema_mismatch_blocks_switch_and_rollback(cli, tmp_path):
+    state = tmp_path / 'deploy/.state'
+    (state / 'installed').write_text('0.10.0')
+    cli('upgrade', '--apply', DB_REV='other', ok=False)
+    cli('upgrade', '--apply', TARGET_REV='new', ok=False)
+    assert '--force-recreate' not in (tmp_path / 'calls').read_text()
+    cli('upgrade', '--apply')
+    cli('rollback', '--apply', DB_REV='new', ok=False)
+    assert 'stop webui api' not in (tmp_path / 'calls').read_text()
+    assert (state / 'installed').read_text().strip() == '0.11.0'
 
 
 def test_restore_and_purge_guards(cli, tmp_path):
