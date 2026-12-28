@@ -189,6 +189,10 @@ start() {
   if [[ -e .state/onnx ]]; then
     stage='local-onnx build and startup'
     dc up -d --build local-onnx
+    if [[ ! -e .state/installed ]]; then
+      stage='local-onnx model discovery and inference verification'
+      dc run --rm --no-deps -T api .venv/bin/python -m scripts.configure_local_onnx
+    fi
   fi
   if [[ ! -e .state/installed ]]; then
     stage='database and search initialization'

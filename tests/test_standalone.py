@@ -157,6 +157,48 @@ def test_schema_mismatch_blocks_switch_and_rollback(cli, tmp_path):
     assert (state / 'installed').read_text().strip() == '0.11.0'
 
 
+def test_onnx_setup_only_on_first_install(cli, tmp_path):
+    (tmp_path / 'deploy/.state/onnx').touch()
+    cli('start')
+    cli('start')
+    calls = (tmp_path / 'calls').read_text()
+    assert calls.count('scripts.configure_local_onnx') == 1
+    assert calls.index('--build local-onnx') < calls.index('scripts.configure_local_onnx') < calls.index('up -d api webui')
+
+
+def test_local_models_are_measured_and_saved_atomically(tmp_path, monkeypatch):
+    import httpx
+    from app.core import runtime_config
+    from app.core.config import Settings
+    from scripts.configure_local_onnx import configure, URL
+
+    monkeypatch.setattr(runtime_config, 'PATH', tmp_path / 'runtime.json')
+    config = Settings(_env_file=None, EMBEDDING_URL='', EMBEDDING_MODEL='', EMBEDDING_DIMENSION=None,
+                      RERANK_URL='', RERANK_MODEL='', RERANK_ENABLED=False)
+    responses = {
+        '/v1/models': {'data': [{'type': 'embedding', 'id': 'org/test', 'dimension_configured': 2},
+                               {'type': 'rerank', 'id': 'org/rank'}]},
+        '/v1/embeddings': {'data': [{'embedding': [1, 2]}]},
+        '/v1/rerank': {'results': []},
+    }
+    with httpx.Client(base_url=URL, transport=httpx.MockTransport(
+        lambda req: httpx.Response(200, json=responses[req.url.path]),
+    )) as client:
+        with pytest.raises(IndexError):
+            configure(client, config)
+        assert not runtime_config.PATH.exists()
+        responses['/v1/rerank']['results'] = [{'index': 0, 'score': 1}]
+        configure(client, config)
+        revision, values = runtime_config.read()
+        resolved = Settings(_env_file=None, **{k.upper(): v for k, v in values.items()})
+        assert resolved.embedding_url == resolved.rerank_url == URL
+        assert resolved.embedding_dimension == 2 and resolved.embedding_model == 'org/test'
+        assert resolved.rerank_enabled and resolved.rerank_model == 'org/rank'
+        responses.clear()
+        configure(client, resolved)
+        assert runtime_config.read()[0] == revision
+
+
 def test_restore_and_purge_guards(cli, tmp_path):
     cli('start')
     cli('backup')
