@@ -58,6 +58,18 @@ async def upload(request: Request):
             path.unlink(missing_ok=True)
 
 
+@router.delete('/{identifier}', status_code=204)
+def delete(identifier: str):
+    try:
+        backups.remove(identifier)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(500, '删除备份失败，请检查文件权限') from exc
+
+
 @router.get('/{identifier}/export')
 def export(identifier: str):
     try:

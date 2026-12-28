@@ -153,6 +153,23 @@ def resolve(identifier):
     return path
 
 
+def remove(identifier):
+    if not _busy.acquire(blocking=False):
+        raise RuntimeError('备份或恢复任务执行中，请稍后删除')
+    try:
+        path = resolve(identifier)
+        if identifier.startswith('scheduled-'):
+            created = datetime.fromisoformat(_manifest(path)['created']).astimezone().date()
+            if created == datetime.now().date():
+                # Deleting today's run must not trigger another catch-up on the next tick.
+                with atomic_file(root() / 'last-scheduled') as file:
+                    file.write(created.isoformat().encode())
+        path.unlink()
+        logger.info('deleted backup %s', identifier)
+    finally:
+        _busy.release()
+
+
 def accept(path):
     _manifest(path, verify=True)
     destination = root() / f'imported-{uuid4().hex}.pbbackup'
@@ -202,6 +219,9 @@ def start(kind, identifier=None):
 def due(now):
     policy = schedule()
     if not policy.enabled or now.strftime('%H:%M') < policy.time:
+        return False
+    marker = root() / 'last-scheduled'
+    if marker.exists() and marker.read_text() == now.date().isoformat():
         return False
     return not any(row['kind'] == 'scheduled' and datetime.fromisoformat(row['created']).astimezone().date() == now.date()
                    for row in records())

@@ -1,5 +1,5 @@
 import { Alert, Button, Form, Input, InputNumber, Modal, Progress, Space, Spin, Switch, Table, Tag, Tooltip } from "antd";
-import { ArchiveRestore, Download, Plus, RefreshCw, Upload } from "lucide-react";
+import { ArchiveRestore, Download, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { authHeaders, errorMessage, post, request, useCredentialRevision } from "../api";
 import { Failure, PageHeader } from "../components";
@@ -48,6 +48,7 @@ export default function Backups() {
   const [starting, setStarting] = useState(false);
   const [pollError, setPollError] = useState("");
   const [restore, setRestore] = useState<Row>();
+  const [deleting, setDeleting] = useState<Row>();
   const [confirm, setConfirm] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const poll = useRef<AbortController | null>(null);
@@ -109,7 +110,7 @@ export default function Backups() {
       <Form.Item name="keep" label="保留份数" rules={[{ required: true }]}><InputNumber min={1} max={365} precision={0} /></Form.Item>
       <Button htmlType="submit" disabled={busy}>保存计划</Button>
     </Form>}
-    <Table<Row> rowKey="id" dataSource={data?.backups} scroll={{ x: 730 }} loading={pending || (!data && !error)} locale={{ emptyText: "暂无备份" }}
+    <Table<Row> rowKey="id" dataSource={data?.backups} scroll={{ x: 840 }} loading={pending || (!data && !error)} locale={{ emptyText: "暂无备份" }}
       columns={[
         { title: "备份日期", render: (_, row) => new Date(row.created).toLocaleString() },
         { title: "类型", render: (_, row) => <Tag>{kinds[row.kind]}</Tag> },
@@ -118,8 +119,17 @@ export default function Backups() {
         { title: "操作", render: (_, row) => <Space>
           <Button icon={<Download size={15} />} disabled={busy} onClick={() => void run(() => download(row))}>导出</Button>
           <Button icon={<ArchiveRestore size={15} />} disabled={busy} onClick={() => { setRestore(row); setConfirm(""); }}>恢复</Button>
+          <Button danger icon={<Trash2 size={15} />} disabled={busy} onClick={() => setDeleting(row)}>删除</Button>
         </Space> },
       ]} />
+    <Modal title="删除备份" open={!!deleting} cancelText="取消" okText="永久删除" okButtonProps={{ danger: true, disabled: busy }}
+      onCancel={() => setDeleting(undefined)} onOk={() => {
+        if (deleting) void run(() => request(`${base}/${deleting.id}`, { method: "DELETE" }), "备份已删除");
+        setDeleting(undefined);
+      }}>
+      {deleting && <p>{new Date(deleting.created).toLocaleString()} · {kinds[deleting.kind]}备份 · {(deleting.size / 1048576).toFixed(2)} MiB</p>}
+      <p>此操作仅删除服务器上的这份备份，不影响当前论文库，删除后无法撤销。</p>
+    </Modal>
     <Modal title="从备份恢复" open={!!restore} cancelText="取消" okText="确认恢复" okButtonProps={{ danger: true, disabled: confirm !== "RESTORE" || busy }}
       onCancel={() => setRestore(undefined)} onOk={() => {
         if (restore) void run(() => post(`${base}/${restore.id}/restore`, { confirm }));

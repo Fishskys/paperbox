@@ -71,6 +71,22 @@ def test_rotation_and_daily_catchup(client):
     assert client.post(base + '/schedule', json={'keep': 0}).status_code == 422
 
 
+def test_delete_only_selected_backup_and_no_immediate_catchup(client):
+    backups.configure(backups.Schedule(enabled=True, time='00:00'))
+    manual = backups.create('manual')
+    scheduled = backups.create('scheduled')
+    url = f'/api/admin/backups/{scheduled.stem}'
+    with backups._busy:
+        assert client.delete(url).status_code == 409
+    assert scheduled.exists()
+    assert client.delete(url).status_code == 204
+    assert not scheduled.exists() and manual.exists()
+    assert not backups.due(datetime.now())
+    assert client.delete(url).status_code == 404
+    assert client.delete('/api/admin/backups/instance.key').status_code == 404
+    assert (backups.root() / 'instance.key').is_file()
+
+
 def test_export_import_and_restore(client, monkeypatch):
     base = '/api/admin/backups'
     source = backups.create('manual')

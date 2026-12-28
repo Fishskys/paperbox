@@ -26,6 +26,29 @@ test("creation gives immediate feedback and polls stage progress after a transie
   await expect(page.getByText(/备份完成/)).toBeVisible();
 });
 
+test("deletion requires confirmation and refreshes the list", async ({ page }) => {
+  let removed = false;
+  await page.route("**/api/admin/backups**", async route => {
+    if (route.request().method() === "DELETE") {
+      expect(new URL(route.request().url()).pathname).toBe("/api/admin/backups/sample");
+      removed = true;
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: { busy: false, failed: false, message: "", server_time: "2026-12-28T08:00:00+08:00",
+      schedule: { time: "03:00", enabled: false, keep: 7 }, backups: removed ? [] : [{ id: "sample", version: "0.11.0", size: 5242880,
+        kind: "manual", created: "2026-12-28T04:00:00Z", documents: 181 }] } });
+  });
+  await page.goto("/system/backups");
+  const remove = page.getByRole("button", { name: "删除", exact: true });
+  await remove.click();
+  await page.getByRole("dialog").getByRole("button", { name: /取\s*消/ }).click();
+  expect(removed).toBe(false);
+  await remove.click();
+  await page.getByRole("button", { name: "永久删除" }).click();
+  await expect(page.getByText("备份已删除")).toBeVisible();
+  await expect(page.getByText("暂无备份")).toBeVisible();
+});
+
 test("backup scheduling and explicit restore confirmation", async ({ page }) => {
   const calls: string[] = [];
   await page.route("**/api/admin/backups**", async route => {
