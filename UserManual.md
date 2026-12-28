@@ -1,7 +1,54 @@
 # paperbox 用户手册
 
-本手册覆盖**部署、配置、接口与排障**四件事，对应版本 **0.11.0**。
-只想先跑起来看效果，读 [README](README.md) 的「快速开始」即可；本文是它的展开版。
+适用版本：**0.11.0**。已有论文库请先读[升级指引](UPGRADING.md)，不要用新实例初始化已有数据卷。
+
+| 你要做什么 | 从哪里开始 |
+|---|---|
+| 第一次安装，选择本机或局域网 | [单机安装包](#单机安装包) |
+| 导入 PDF、查找和阅读论文 | [日常使用](#日常使用) |
+| 修改模型、日志和队列 | [系统配置](#系统配置) |
+| 查看卷、停机或更新 | [单机维护](#单机维护) |
+| 从仓库运行或查环境变量 | [源码部署](#1-详细部署教程)、[应用配置](#13-应用配置根-env) |
+| 接入应用或 Agent | [REST API](#2-api)、[MCP](#17-mcp-接入让-agent-直接查读论文) |
+| 请求失败、导入停滞或查不到论文 | [常见问题](#3-常见问题) |
+
+## 单机安装包
+
+在 Linux 上准备 Bash、Docker Compose v2 或 Podman 与 podman-compose。建议至少 16 GiB 内存，`vm.max_map_count` 不低于 262144。在安装目录运行命令，不必另装 Python、Node.js 或数据库。手动运行源码请跳到[详细部署教程](#1-详细部署教程)。
+
+```bash
+./paperbox init
+./paperbox start
+./paperbox doctor
+```
+
+`init` 创建实例标识及配置。首次 `start` 校验主机、端口和应用参数，启动 PostgreSQL、OpenSearch，初始化数据库、索引和检索管道，然后启动 API 和 WebUI。打开 <http://127.0.0.1:8089>，API 默认位于 `127.0.0.1:8077`。若端口冲突，调整 `deploy/.env` 的 `PB_WEB_PORT` 或 `PB_API_PORT`。不需要手动改 IP。
+
+### 访问范围
+
+| 命令 | API 和 WebUI 的宿主机绑定 | 适用场景 |
+|---|---|---|
+| `./paperbox start` 或 `./paperbox start local` | `127.0.0.1` | 仅本机，默认模式 |
+| `./paperbox start lan` | `0.0.0.0` | 其他设备用 `http://服务器局域网地址:8089` 访问 |
+
+切换前等任务结束。`restart`、`config apply` 沿用当前模式，重新执行无参数 `start` 回到本机模式。数据库、检索及本地模型端口不向宿主机发布。
+
+> [!WARNING]
+> `lan` 监听全部 IPv4 网卡，不会自动开启鉴权或限制来源网段。默认关闭鉴权时，能访问服务的人都有管理员权限。请先配置网络访问控制，必要时按[密钥分发](#1371-密钥分发auth_enabledtrue-时)配置鉴权。
+
+### 本地向量和精排
+
+新建实例时可在 `init` 提示中选择安装，也可使用 `./paperbox init --local-onnx`。此选项需要 Git 和网络。首次启动构建附加服务，在创建索引前从 `http://local-onnx:8091/v1/models` 获取清单，按顺序选取首个向量和首个精排模型。系统运行短文本推理，核对实测维度和精排结果，成功后将提供商、模型、维度与选择写入 `settings` 卷并启用精排。已有连接的类型不自动替换。
+
+首次下载权重可能耗时。失败时查看 `./paperbox logs local-onnx`，检查网络和磁盘，修复后重新 `start`。已初始化的库不会自动换模型。没有选装时，提供商可留空，后续在[系统配置](#系统配置)中添加；已有论文需要按新模型重新计算向量。
+
+## 日常使用
+
+1. **导入**：从「导入」选择 PDF、ZIP 或 URL。查看处理队列和单项报告，遇到失败先查看错误码和解析降级原因。仅有元数据时可粘贴 JSON 或上传元数据文件，先预览再应用。
+2. **检索**：常规检索按题名、作者等元数据筛选。智能检索可按关键词查正文；接入向量模型后可进行语义或混合检索。精排需要已启用的提供商。
+3. **阅读**：在结果行查看命中片段，展开证据点击页码跳转原文。可复制引用、下载 PDF。下载文件名优先使用 DOI（斜杠替换为下划线），再用标题或原始文件名。
+
+## 系统配置
 
 **系统管理 → 系统配置**：管理员可按中文名称或环境变量名查找配置，跨分类修改后统一保存。标记「重启 API 后生效」的项目在下次启动时加载，独立安装可在任务结束后运行 `./paperbox restart`。其余配置由后续调用读取，不追溯已有数据。恢复部署值会删除该项的 WebUI 覆盖。鉴权、端口、存储和文件访问权限仍在部署侧管理。关闭鉴权时，能访问 API 的人拥有管理员权限，请限制网络访问。
 
@@ -15,24 +62,39 @@ WebUI 保存的配置优先于环境变量，不修改 `.env`。源码运行使�
 
 管理员可在 WebUI「系统管理 → 系统清理」查看保留策略、预览清理、按范围永久删除软删论文，以及认领和淘汰历史索引。新增自动历史清理默认关闭，`CLEANUP_AUTO_ENABLED=true` 仅启用普通历史保留；原有上传 GC 独立运行，永久删除和索引淘汰始终需要预览确认。配置、保护边界与 CLI 示例见[系统清理](docs/architecture/14-system-cleanup.md)。
 
-「系统管理 → 数据与日志」包含状态与日志两个标签页。状态卡片显示服务、依赖、后端内存及可读取的本地容器内存；无法采集时明确显示不可用。日志支持级别、时间、模块、请求 ID 和关键词筛选及 JSON 导出，需要配置 `LOG_FILE`；默认只扫描最近 8 MiB，超出范围会提示，导出包含该窗口内全部筛选结果。配置及接口见[数据与日志](docs/architecture/15-data-and-logs.md)。
+「系统管理 → 数据与日志」包含状态与日志两个标签页。状态卡片显示服务、依赖、后端内存及可读取的本地容器内存；无法采集时明确显示不可用。日志支持级别、时间、模块、请求 ID 和关键词筛选及 JSON 导出，默认读取 `logs/app/paperbox.log`；默认只扫描最近 8 MiB，超出范围会提示，导出包含该窗口内全部筛选结果。配置及接口见[数据与日志](docs/architecture/15-data-and-logs.md)。
 
-- 第 1 章 详细部署教程：应用配置 + 三个容器的配置（全部以表格给出：变量名 / 作用 / 默认值 / 可选值）
-- 第 2 章 API：全部接口的说明、端点与参数
-- 第 3 章 常见问题：各种状态码与错误符号的含义，以及使用过程中会遇到的问题
+## 单机维护
 
-> 约定：文中的「默认值」指**仓库自带示例配置**（`.env.example` / `infra/.env.example`）里的值。
-> 仓库里有两份配置文件，**它们的作用域完全不同**：
-> - 根 `.env` —— 应用进程读的配置（复制自根 `.env.example`）
-> - `infra/.env` —— Docker 容器读的配置（复制自 `infra/.env.example`，docker compose 只读 compose 文件同目录的 `.env`）
->
-> 两份都要复制，PostgreSQL 口令须一致。默认存储不需要对象服务凭据，旧部署见[迁移说明](UPGRADING.md#文件存储迁移)。
+| 任务 | 命令或入口 |
+|---|---|
+| 版本、运行状态、健康诊断 | `./paperbox version`、`./paperbox status`、`./paperbox doctor` |
+| 最近的容器输出 | `./paperbox logs api` 或 `./paperbox logs webui` |
+| 改部署配置 | `deploy/.env` 管端口和时区，`deploy/advanced.env` 管应用参数。先 `./paperbox config check`，排空任务后 `./paperbox config apply` |
+| 重启或停止 | `./paperbox restart` 重启已有容器，不重读环境文件；`./paperbox stop` 停止并保留数据卷 |
+| 备份与卸载 | `./paperbox backup` 保存配置、实例凭证及数据库，不含原件和索引。`./paperbox uninstall` 默认保留卷。切勿丢弃 `deploy/.state` |
+| 升级和回滚 | 保持旧实例运行，排空任务，先 `./paperbox upgrade --dry-run`。仅在数据库版本兼容时允许应用切换，详见[升级指引](UPGRADING.md#单机安装包) |
 
----
+### 持久化位置
+
+每个实例的命名卷由项目名区分。不要把同一份 `.state/identity` 用于第二个实例。
+
+| 卷 | 内容 | 容器路径 |
+|---|---|---|
+| `files` | PDF、解析缓存、论文图片和隐藏元数据 | `/srv/data/storage` |
+| `settings` | WebUI 配置和提供商 | `/srv/data/settings` |
+| `logs` | API 文件日志 | `/srv/logs/app` |
+| `database` | PostgreSQL 数据 | `/var/lib/postgresql/data` |
+| `search` | OpenSearch 索引 | `/usr/share/opensearch/data` |
+| `model-cache` | 选装推理服务的模型权重 | `/models` |
+
+源码和容器的 API 都默认写标准输出和 `logs/app/paperbox.log`。首次跨日写入或达到 50 MiB 时轮转；默认最多保留 5 份历史文件，每天首次写入按修改时间清理超过 30 天的轮转记录，份数限制可能更早淘汰日志。要保留更多天，须同时考虑每日写入量和份数。在 WebUI「系统配置 → 清理与保留」配置日志天数，在「同步与监控」配置单文件大小与份数。容器引擎收集的标准输出独立轮转。
 
 ## 1. 详细部署教程
 
-### 1.1 部署前准备
+以下章节用于**源码部署**。根 `.env` 供 API 使用，`infra/.env` 供数据库等依赖容器使用。两处 PostgreSQL 凭证应一致，勿在单机安装目录照搬这些配置。嵌入与精排均为可选服务。
+
+### 1.1 源码部署前准备
 
 | 项 | 要求 | 说明 |
 |---|---|---|
@@ -42,7 +104,7 @@ WebUI 保存的配置优先于环境变量，不修改 `.env`。源码运行使�
 | 磁盘 | ≥ 10 GB | 含容器镜像（OpenSearch ~1 GB）与数据目录 |
 | 可选：docling-serve | 非必需 | 第二解析后端，用来更好地处理双栏/表格论文；不部署则自动降级为内置 pymupdf 解析 |
 
-### 1.2 部署步骤（默认配置，无需改任何配置项）
+### 1.2 源码部署步骤
 
 ```bash
 # 1) 取代码
@@ -65,14 +127,14 @@ uv run alembic upgrade head
 uv run python scripts/create_index.py
 
 # 6) 启动 API
-uv run uvicorn app.main:app --host 0.0.0.0 --port 8077
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8077
 ```
 
 每步的验证方式：
 
 | 步骤 | 如何确认成功 |
 |---|---|
-| 3) 容器 | `docker compose ps` 三个服务都 `healthy`；`curl http://127.0.0.1:9200` 有响应 |
+| 3) 容器 | `docker compose -f infra/docker-compose.yml ps` 确认数据库和检索服务均 `healthy`；`curl http://127.0.0.1:9200` 有响应 |
 | 5) 建表/索引 | `uv run python scripts/create_index.py` 回显索引名、字段与分词器；重复执行不报错 |
 | 6) 启动 | 日志出现 `paperbox 0.11.0 starting`；`curl http://127.0.0.1:8077/health` 确认必需依赖正常， `degraded` 为 `false`（`docling` 报 `disabled` 只说明 `DOCLING_URL` 为空，不算降级） |
 
@@ -95,7 +157,7 @@ uv run python scripts/healthcheck.py
 
 | 变量名 | 作用 | 默认值 | 可选值 / 说明 |
 |---|---|---|---|
-| `TZ` | 进程时区 | `Asia/Shanghai` | 应用日志、`.env` 里不带偏移的时间戳、依赖容器的解释口径都看它；见 [#1.3.6](#136-分块) |
+| `TZ` | 进程时区 | `Asia/Shanghai` | 应用日志、`.env` 里不带偏移的时间戳、依赖容器的解释口径都看它；见 [时区](#138-时区) |
 | `POSTGRES_HOST` | PostgreSQL 主机 | `127.0.0.1` | 任意主机名/IP；容器化时用 `host.docker.internal` 或服务名 |
 | `POSTGRES_PORT` | PostgreSQL 端口 | `5432` | 1–65535 |
 | `POSTGRES_USER` | 数据库用户 | `postgres` | 需与容器初始化时的用户一致 |
@@ -211,15 +273,19 @@ uv run python scripts/healthcheck.py
 | `PAPER_API_KEY` | 引导管理员密钥（Bearer，prefix `default`） | `change-me` | `AUTH_ENABLED=true` 时**务必换掉**；启动时会被 upsert 成 `api_keys` 表里 `source=env` 的 admin 行；改了要重启应用 |
 | `PAPER_API_HOST` | 监听地址 | `0.0.0.0` | 只对本机开放可写 `127.0.0.1`；`AUTH_ENABLED=false` 且非回环地址时启动打 WARNING |
 | `PAPER_API_PORT` | 监听端口 | `8077` | |
-| `HEALTH_HTTP_TIMEOUT` | 每个依赖探针的超时（秒） | `10` | **统一一个值，不按"本机/外部"分档**；PG 与对象存储的检查也走这个预算（超时判 `error`，不让 `/health` 无限等） |
+| `HEALTH_HTTP_TIMEOUT` | 每个依赖探针的超时（秒） | `10` | **统一一个值，不按"本机/外部"分档**；PG 的检查也走这个预算（超时判 `error`，不让 `/health` 无限等） |
 | `HEALTH_TIMEOUT_OVERRIDES` | 单个依赖的超时覆盖 | 空 | `name=seconds`，逗号或分号分隔（如 `docling=30,embedding=5`）；覆盖优先于统一默认值，写错直接报错 |
-| `HEALTH_PROBE_RETRIES` | 探针失败后的额外尝试次数 | `1` | 只作用于 HTTP 探针（PG / 对象存储由客户端自己重连） |
+| `HEALTH_PROBE_RETRIES` | 探针失败后的额外尝试次数 | `1` | 只作用于 HTTP 探针（PG 由客户端自己重连） |
 | `HEALTH_PROBE_CACHE_TTL` | 每个依赖探针结论的复用时长（秒） | `300`（5 分钟） | **对所有依赖生效**（本地也缓存：批量上传期间 `/health` 被反复调用，不该每次都重探整个栈）。它同时就是"新鲜度"上限：依赖挂掉后最多这么久才会被改口 |
 | `METADATA_SYNC_INTERVAL_S` | 元数据索引同步重试周期（秒） | `5` | 大于 0；只更新快照，不重算向量 |
 | `METADATA_SYNC_BATCH_SIZE` | 每批同步论文数 | `20` | 范围 1–200；失败任务持久保留并轮转重试 |
 | `HEALTH_CACHE_TTL_OVERRIDES` | 单个依赖的缓存时长覆盖 | 空 | `name=seconds`，逗号或分号分隔（如 `opensearch=30,embedding=900`）；语法与超时覆盖一致，写错直接报错 |
 | `HEALTH_PROBE_ON_STARTUP` | 启动时把每个依赖探一次并写日志 | `true` | 失败只告警、不拦启动；结论同时落缓存。**探测只按需（这一次 + 每次调 `/health`），没有定时器** —— 周期探第三方 API 逐次计费；不想要这次启动探测就设 `false` |
 | `LOG_LEVEL` | 日志级别 | `INFO` | `DEBUG` / `INFO` / `WARNING` / `ERROR` |
+| `LOG_FILE` | API 文件日志 | `logs/app/paperbox.log` | 只能写入 `logs/app` 直接子文件，设为空只写标准输出 |
+| `CLEANUP_LOG_DAYS` | 日志保留天数 | `30` | 正整数；API 轮转日志按天过期，不需要开启自动历史清理 |
+| `LOG_MAX_BYTES` | 单文件字节上限 | `52428800` | 至少 1024 字节 |
+| `LOG_BACKUP_COUNT` | 轮转文件数上限 | `5` | 1 至 100，不含当前文件 |
 
 > **改完根 `.env` 必须重启应用**：配置在启动时读入，`--reload` 不会重读。
 
@@ -273,7 +339,7 @@ uv run python scripts/manage_keys.py revoke hermes --yes
 | 一把能用的钥匙都没有（进不去） | ① 首选：在 `.env` 写一个新的 `PAPER_API_KEY`（或 `PAPER_API_KEYS=前缀:key`）并重启，离线、不需要旧值；② 或者用 `manage_keys.py create --prefix rescue --role admin` 从库里新建一把（需要能连 Postgres）；③ 应急：临时 `AUTH_ENABLED=false` 重启（读写全放行，只在紧窗口用，用完改回） |
 | 改/重发了钥匙之后 | **客户端不会自动更新**：在 WebUI 连接设置中提供新密钥；本机 Vite 代理则更新 `frontend/.env.local` 的 `PAPERBOX_API_KEY` 并重启前端。Hermes 的 `mcp_servers.paperbox.headers.Authorization`（以及 codex 若接入）也要各自更新，否则一直 403 |
 
-#### 1.3.6 时区（2026-10-10 起全栈统一）
+#### 1.3.8 时区
 
 API 与依赖容器默认采用 `Asia/Shanghai`；WebUI 将接口时间按浏览器本机时区显示：
 
@@ -301,7 +367,7 @@ docker exec paperbox-postgres psql -U postgres -d paperbox -tAc "show timezone; 
 
 ### 1.4 容器配置（`infra/.env`）
 
-#### 1.4.1 三个容器总览
+#### 1.4.1 依赖容器总览
 
 | 容器名 | 镜像 / 构建 | 端口（宿主→容器） | 数据目录变量 | 健康检查 | 起不来的典型原因 |
 |---|---|---|---|---|---|
@@ -310,7 +376,7 @@ docker exec paperbox-postgres psql -U postgres -d paperbox -tAc "show timezone; 
 | `paperbox-minio`（仅 `legacy-minio` profile） | `minio/minio:RELEASE.2025-07-23T15-54-02Z-cpuv1` | `9000`（API）、`9001`（控制台） | `MINIO_DATA_DIR` | `/minio/health/live` | `MINIO_ROOT_USER/PASSWORD` 未设（必填） |
 | `paperbox-docling`（可选） | 官方 `quay.io/docling-project/docling-serve-cpu`（tag 见 compose 注释） | `8091→5001` | `DOCLING_DATA_DIR` | `/health` | 只带 `--profile local-docling` 才启动；内存上限给小了会被 OOM-kill |
 
-**时区**：五个服务统一 `TZ=${TZ:-Asia/Shanghai}`（缺省即 `Asia/Shanghai`，见 [#1.3.6](#136-分块)）。
+**时区**：依赖服务统一 `TZ=${TZ:-Asia/Shanghai}`（缺省即 `Asia/Shanghai`，见 [#1.3.6](#136-分块)）。
 Postgres 额外设 `PGTZ`，容器内的 `psql` 才不会退回 UTC。**MinIO 镜像里没有 tzdata**，只给 `TZ` 会打印成 `13:53 Asia`（名字认了、偏移仍是 0）—— 所以它的 compose 里把宿主的
 `/usr/share/zoneinfo/Asia/Shanghai` 同时挂到 `/etc/localtime` 与同名 zoneinfo 路径上。
 
@@ -319,8 +385,8 @@ Postgres 额外设 `PGTZ`，容器内的 `psql` 才不会退回 UTC。**MinIO �
 | 变量名 | 作用 | 默认值 | 可选值 / 说明 |
 |---|---|---|---|
 | `POSTGRES_PASSWORD` | PostgreSQL 口令 | `change-me-postgres` | **必填**；要与根 `.env` 的 `POSTGRES_PASSWORD` / `POSTGRES_DSN` 一致 |
-| `MINIO_ROOT_USER` | MinIO 用户名 | `paperbox` | **必填**；要与根 `.env` 的 `MINIO_ACCESS_KEY` 一致 |
-| `MINIO_ROOT_PASSWORD` | MinIO 口令 | `change-me-minio` | **必填**；要与根 `.env` 的 `MINIO_SECRET_KEY` 一致 |
+| `MINIO_ROOT_USER` | MinIO 用户名 | `paperbox` | 仅旧 MinIO 部署必填；要与根 `.env` 的 `MINIO_ACCESS_KEY` 一致 |
+| `MINIO_ROOT_PASSWORD` | MinIO 口令 | `change-me-minio` | 仅旧 MinIO 部署必填；要与根 `.env` 的 `MINIO_SECRET_KEY` 一致 |
 | `PAPERBOX_BIND_IP` | 依赖容器端口绑定地址 | `0.0.0.0` | 服务器上可设 `127.0.0.1`，只让本机应用访问依赖 |
 | `OPENSEARCH_ADMIN_PASSWORD` | OpenSearch 初始管理员口令 | `ChangeMe-Initial-Admin-2026!` | 当前安全插件被禁用，**不参与校验**；将来启用时必须改成强口令 |
 
@@ -437,7 +503,7 @@ paperbox 自带一个 **MCP（Model Context Protocol）端点**，让 codex / Cl
 #   MCP_ENABLED=true
 #   MCP_ALLOWED_HOSTS=127.0.0.1,127.0.0.1:*,192.168.0.20,192.168.0.20:*,my-host,my-host:*
 #   PAPER_API_KEYS=hermes:<key1>;codex:<key2>
-uv run uvicorn app.main:app --host 0.0.0.0 --port 8077 --workers 1
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8077 --workers 1
 # 启动日志会打印生效白名单（排查 421 的第一手材料）
 ```
 
@@ -837,7 +903,7 @@ upsert 成 `source=env` 的 admin 行；也可以直接用 `uv run python script
 **Q23 `/health` 报 `degraded: true`，或者第三方 embedding 的 key 失效了会怎么表现？**
 每一项依赖都有自己的判据，`dependencies` 里能看到状态、延迟、检查时刻与原因。embedding 在
 `EMBEDDING_HEALTH_MODE=openai_compatible` 下会真发一次 `POST /embeddings`（探针文本固定一条），key 错或过期
-→ 401 → 该项 `error`、`degraded` 变 `true`（看 `/health` 或 `scripts/healthcheck.py`；本项目**故意不给 api 容器
+→ 401 → 该项 `error`，但向量和精排均为可选依赖，单独异常不会令 `degraded` 变成 `true`（看 `/health` 或 `scripts/healthcheck.py`；本项目**故意不给 api 容器
 设定时 healthcheck**，见下）。
 判据不是"有应答就算好"：**401 / 404 / 429 / 3xx 都是 `error`**（旧实现只按「<500 即活」判，会把它们当成
 健康）。**要看实时结果用 `uv run python scripts/healthcheck.py`** —— 它总是一次真探（绕开缓存），逐项打印状态、
@@ -850,19 +916,3 @@ upsert 成 `source=env` 的 admin 行；也可以直接用 `uv run python script
 `/health` 不会每次都重探整个依赖栈。
 `EMBEDDING_HEALTH_MODE` 只影响探针。未启用的可选服务返回 `disabled`，
 不影响 `degraded`。
-
-## 单机安装包
-
-API 镜像构建时以运行用户导入应用及健康检查脚本，确认源码在镜像内可读，不改变宿主机权限。重复启动时按 Compose 项目与服务标签识别本实例占用的端口。
-
-在新目录解压后执行 `./paperbox init` 和 `./paperbox start`。首次启动校验并载入镜像、启动三个存储依赖，等待数据库和检索服务就绪，执行迁移、创建索引和检索管道，随后启动 API 和 WebUI。初始化失败可修复原因后重新 `start`。已初始化的库跳过建表建索引。默认只发布两个回环端口，鉴权沿用应用默认策略。
-
-- `deploy/.env` 只需关注 `PB_WEB_PORT`、`PB_API_PORT`、`PB_TZ`；镜像可按模板覆盖。`deploy/advanced.env` 可填应用配置，容器内部地址与存储凭证由编排管理。变更后用 `stop`、`start` 重建容器。
-- `./paperbox config check` 检查主机、端口、编排及 API 镜像内的应用设置；`config apply` 在任务结束后重建 API 和 WebUI 以应用环境变量。`restart` 仅重启已有容器。`version`、`status`、`logs [服务名]` 和 `doctor` 用于日常维护。
-- 每套安装使用独立的命名卷 `database`、`objects`、`search`。保留 `deploy/.state` 和原容器引擎，不要将安装目录连同身份文件复制为第二套实例。
-- `./paperbox backup` 生成包含凭证、配置与 PostgreSQL 自定义格式转储的私有目录，并检查归档目录。它不包含 PDF、索引或模型，不能代替完整灾备。原件需独立备份。
-- `./paperbox upgrade --dry-run` 仅按本地安装记录和当前脚本版本预览，不检查远端或执行更新。`--apply` 仅允许[升级指引](UPGRADING.md)中明确支持的单机版本组合。
-
-制作安装包：执行 `bash scripts/build_images.sh`，预拉取 [Compose](deploy/compose.yaml) 固定的其余三个镜像。执行 `bash scripts/package_standalone.sh ../paperbox-bundle`，将生成目录整体分发给同架构机器。加 `--online` 可生成不带镜像的目录，目标机器执行 `./paperbox init`、`./paperbox pull`、`./paperbox start`。在线拉取要求对应版本已发布到 GHCR。仅使用可信来源的安装包。
-
-交互式初始化可选安装 local-onnx，无人值守用 `./paperbox init --local-onnx`。该扩展需 Git 和网络，固定提交的源码与配置位于 `deploy/.state/local-onnx`，模型缓存使用独立卷。与主服务共同启停，不发布宿主端口。按需在模型提供商中填写 `http://local-onnx:8091` 及外部项目清单中的模型；安装不选择模型。

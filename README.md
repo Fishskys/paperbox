@@ -38,7 +38,7 @@ paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与
 
 ### 安装步骤
 
-准备 Linux、Bash、Docker Compose v2 或 Podman + podman-compose。建议 16 GB 内存。离线安装使用含 `deploy/images.tar` 的同架构安装包。在线包依赖已发布的 GHCR 镜像；源码部署可先运行 `bash scripts/build_images.sh`。制作方式见[用户手册](UserManual.md#单机安装包)。
+准备 Linux、Bash、Docker Compose v2 或 Podman + podman-compose。建议 16 GB 内存。离线安装使用含 `deploy/images.tar` 的同架构安装包。在线包依赖已发布的 GHCR 镜像；源码部署可先运行 `bash scripts/build_images.sh`。详见[用户手册](UserManual.md#单机安装包)。
 
 ```bash
 ./paperbox init
@@ -49,7 +49,7 @@ paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与
 
 局域网访问使用 `./paperbox start lan`，API 和 WebUI 绑定 `0.0.0.0`。**不会修改鉴权**，关闭鉴权时任何可访问者都有管理员权限，请先限制访问来源。`./paperbox start local` 可恢复仅本机访问。
 
-`./paperbox doctor` 检查运行状态，`./paperbox logs api` 查看日志，`./paperbox stop` 停止服务并保留数据卷。不要删除 `deploy/.state`，其中包含卷归属和访问凭证。
+`./paperbox doctor` 检查运行状态，`./paperbox logs api` 查看日志，`./paperbox stop` 停止服务并保留数据卷。API 默认同时写入 `logs/app/paperbox.log`，容器使用独立 `logs` 卷。保留期和轮转限制见[单机维护](UserManual.md#单机维护)。不要删除 `deploy/.state`，其中包含卷归属和访问凭证。
 
 ### PDF 原件和解析产物存在哪里？
 
