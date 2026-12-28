@@ -9,8 +9,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.publish.outputs.api }}
+      webui: ${{ steps.publish.outputs.webui }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - run: bash scripts/build_images.sh
       - name: Assemble bundles
         run: |
@@ -19,12 +22,14 @@ jobs:
           bash scripts/package_standalone.sh offline
           tar -czf online.tar.gz online
           tar -czf offline.tar.gz offline
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: paperbox-linux-amd64
           path: '*.tar.gz'
       - name: Publish tagged images
-        if: startsWith(github.ref, 'refs/tags/v')
+        id: publish
+        if: github.event_name == 'push'
+        shell: bash
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -34,5 +39,32 @@ jobs:
           for name in api webui; do
             remote="ghcr.io/${GITHUB_REPOSITORY,,}/$name:$version"
             docker tag "localhost/paperbox/$name:$version" "$remote"
-            docker push "$remote"
+            # Publish the same single platform as the offline bundle, without an OCI index.
+            docker push --platform linux/amd64 "$remote" 2>&1 | tee "$RUNNER_TEMP/$name.push"
+            digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/$name.push")
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$name=$digest" >> "$GITHUB_OUTPUT"
           done
+
+  verify-public:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: Pull both tags anonymously and verify release digests
+        env:
+          API_DIGEST: ${{ needs.build.outputs.api }}
+          WEB_DIGEST: ${{ needs.build.outputs.webui }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for name in api webui; do
+            digest=$API_DIGEST
+            if [[ $name == webui ]]; then digest=$WEB_DIGEST; fi
+            image="$repo/$name:$version"
+            docker pull "$image"
+            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -Fx "$repo/$name@$digest"
+          done
+          docker run --rm --network none "$repo/api:$version" .venv/bin/python -c 'import app.main, app, sys; assert app.__version__ == sys.argv[1]' "$version"
+          docker run --rm "$repo/webui:$version" nginx -t
