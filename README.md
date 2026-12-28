@@ -38,6 +38,8 @@ paperbox 是一个论文知识服务：把 PDF 变成可编程调用的检索与
 
 ### 安装步骤
 
+从 [GitHub Releases](https://github.com/Fishskys/paperbox/releases) 选择对应版本的 `paperbox-版本-linux-架构-online.tar.gz` 或 `-offline.tar.gz` 和 `SHA256SUMS`。`x86_64` 对应 `amd64`，`aarch64` 对应 `arm64`；以该版本实际提供的附件为准。放到空目录运行 `sha256sum --ignore-missing -c SHA256SUMS`，确认所选文件显示 `OK` 后解压并进入 `online/` 或 `offline/`。
+
 准备 Linux、Bash、Docker Compose v2 或 Podman + podman-compose。建议 16 GB 内存。离线安装使用含 `deploy/images.tar` 的同架构安装包。在线包依赖已发布的 GHCR 镜像；源码部署可先运行 `bash scripts/build_images.sh`。详见[用户手册](UserManual.md#单机安装包)。
 
 ```bash

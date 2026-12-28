@@ -5,66 +5,155 @@ on:
     tags: ['v*']
 permissions:
   contents: read
-  packages: write
+concurrency: standalone-${{ github.ref }}
 jobs:
+  quality:
+    uses: ./.github/workflows/verify.yml
+
   build:
-    runs-on: ubuntu-latest
-    outputs:
-      api: ${{ steps.publish.outputs.api }}
-      webui: ${{ steps.publish.outputs.webui }}
+    needs: quality
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - run: bash scripts/build_images.sh
-      - name: Assemble bundles
-        run: |
-          for image in docker.io/library/postgres:15.2-alpine docker.io/opensearchproject/opensearch:3.6.0; do docker pull "$image"; done
-          bash scripts/package_standalone.sh online --online
-          bash scripts/package_standalone.sh offline
-          tar -czf online.tar.gz online
-          tar -czf offline.tar.gz offline
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: paperbox-linux-amd64
-          path: '*.tar.gz'
-      - name: Publish tagged images
-        id: publish
-        if: github.event_name == 'push'
-        shell: bash
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - if: github.event_name == 'push'
         env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(<deploy/VERSION)
-          test "$GITHUB_REF_NAME" = "v$version"
+          python3 scripts/check_release.py "$GITHUB_REF_NAME"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          fi
+      - run: bash scripts/build_images.sh
+      - run: |
+          docker pull docker.io/library/postgres:15.2-alpine
+          docker pull docker.io/opensearchproject/opensearch:3.6.0
+          bash scripts/release_bundles.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: bundles-${{ matrix.arch }}
+          path: dist-release/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  offline:
+    needs: build
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: bundles-${{ matrix.arch }}
+      - run: |
+          sha256sum -c *.sha256
+          bash scripts/check_bundle.sh *-offline.tar.gz
+
+  publish:
+    needs: offline
+    if: github.event_name == 'push'
+    permissions:
+      packages: write
+      contents: read
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04, suffix: ''}
+          - {arch: arm64, runner: ubuntu-24.04-arm, suffix: '-arm64'}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: bundles-${{ matrix.arch }}
+      - shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+          SUFFIX: ${{ matrix.suffix }}
+        run: |
+          sha256sum -c *.sha256
+          tar xOf *-offline.tar.gz offline/deploy/images.tar | docker load
+          version=${GITHUB_REF_NAME#v}
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for name in api webui; do
-            remote="ghcr.io/${GITHUB_REPOSITORY,,}/$name:$version"
+            remote="ghcr.io/${GITHUB_REPOSITORY,,}/$name:$version$SUFFIX"
             docker tag "localhost/paperbox/$name:$version" "$remote"
-            # Publish the same single platform as the offline bundle, without an OCI index.
-            docker push --platform linux/amd64 "$remote" 2>&1 | tee "$RUNNER_TEMP/$name.push"
+            docker push --platform "linux/$ARCH" "$remote" 2>&1 | tee "$RUNNER_TEMP/$name.push"
             digest=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/$name.push")
             [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
-            echo "$name=$digest" >> "$GITHUB_OUTPUT"
+            echo "${remote%:*}@$digest" >> "paperbox-$version-linux-$ARCH-images.txt"
           done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: manifests-${{ matrix.arch }}
+          path: '*-images.txt'
+          if-no-files-found: error
 
-  verify-public:
-    if: github.event_name == 'push'
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions: {}
+  online:
+    needs: publish
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
-      - name: Pull both tags anonymously and verify release digests
-        env:
-          API_DIGEST: ${{ needs.build.outputs.api }}
-          WEB_DIGEST: ${{ needs.build.outputs.webui }}
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: '*-${{ matrix.arch }}'
+          merge-multiple: true
+      - shell: bash
         run: |
-          version=${GITHUB_REF_NAME#v}
-          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
-          for name in api webui; do
-            digest=$API_DIGEST
-            if [[ $name == webui ]]; then digest=$WEB_DIGEST; fi
-            image="$repo/$name:$version"
-            docker pull "$image"
-            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" | grep -Fx "$repo/$name@$digest"
-          done
-          docker run --rm --network none "$repo/api:$version" .venv/bin/python -c 'import app.main, app, sys; assert app.__version__ == sys.argv[1]' "$version"
-          docker run --rm "$repo/webui:$version" nginx -t
+          sha256sum -c *.sha256
+          bash scripts/check_bundle.sh *-online.tar.gz
+          while read -r ref; do
+            docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ref" | grep -Fx "$ref"
+          done < "$(ls *-images.txt)"
+      - if: matrix.arch == 'amd64'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          old=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          file="paperbox-${old#v}-linux-amd64-online.tar.gz"
+          gh release download "$old" -p "$file" -p SHA256SUMS -D previous
+          (cd previous && sha256sum --ignore-missing -c SHA256SUMS)
+          bash scripts/check_bundle.sh "previous/$file" *-online.tar.gz
+
+  release:
+    needs: online
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          merge-multiple: true
+          path: dist-release
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: |
+            dist-release/*.tar.gz
+            dist-release/*-images.txt
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk '/^## / && ++n==2 {exit} n==1' CHANGELOG.md > release-notes.md
+          bash scripts/publish_release.sh

@@ -12,7 +12,34 @@ backup_settings() {
 }
 case ${1:-help} in
   help|-h|--help)
-    echo 'paperbox init [--local-onnx] | pull | version | start [local|lan] | stop | restart | status | logs [service] | doctor | config check|apply | backup | restore BACKUP --apply | upgrade --dry-run|--apply | rollback --apply | uninstall [--purge PROJECT]'
+    echo 'paperbox init [--local-onnx] | pull | version | update check|download [online|offline] | start [local|lan] | stop | restart | status | logs [service] | doctor | config check|apply | backup | restore BACKUP --apply | upgrade --dry-run|--apply | rollback --apply | uninstall [--purge PROJECT]'
+    exit ;;
+  update)
+    [[ ${2:-} == check || ${2:-} == download ]] || die 'Use update check or update download [online|offline].'
+    kind=${3:-online}
+    [[ $kind == online || $kind == offline ]] || die 'Expected online or offline.'
+    stage='checking GitHub releases (requires curl)'
+    base=https://github.com/Fishskys/paperbox/releases
+    fetch() { curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --connect-timeout 15 "$@"; }
+    url=$(fetch -I -o /dev/null -w '%{url_effective}' "$base/latest")
+    latest=${url#"$base/tag/v"}
+    [[ $latest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'Invalid stable release.'
+    echo "Package $version; installed $(cat .state/installed 2>/dev/null || echo none); latest $latest"
+    [[ $2 == download ]] || exit 0
+    case $(uname -m) in x86_64) arch=amd64 ;; aarch64) arch=arm64 ;; *) die 'Unsupported architecture.' ;; esac
+    file="paperbox-$latest-linux-$arch-$kind.tar.gz"
+    stage="downloading and verifying $file"
+    cd ..
+    [[ ! -e $file ]] || die "$file already exists."
+    tmp=$(mktemp .paperbox-download-XXXXXXXX)
+    trap 'rm -f "$tmp"' EXIT
+    src="$base/download/v$latest"
+    sum=$(fetch "$src/SHA256SUMS" | awk -v file="$file" '$2==file {print $1}')
+    [[ $sum =~ ^[a-f0-9]{64}$ ]] || die 'No matching release checksum.'
+    fetch "$src/$file" > "$tmp"
+    printf '%s  %s\n' "$sum" "$tmp" | sha256sum -c -
+    ln "$tmp" "$file"
+    echo "Verified $file. No changes applied. See UPGRADING.md."
     exit ;;
   version) echo "package $version; installed $(cat .state/installed 2>/dev/null || echo none)"; exit ;;
   init)
@@ -24,7 +51,9 @@ case ${1:-help} in
       id=$(random_hex)
       (set -C; printf 'pb%s\n%s\nlocal\n' "${id:0:12}" "$(random_hex)" > .state/identity)
     fi
-    if [[ ! -e .state/onnx && ( ${2:-} == --local-onnx || -t 0 ) ]]; then
+    if [[ -e platform || -e images.tar ]]; then
+      [[ ${2:-} != --local-onnx ]] || die 'local-onnx needs the online installer and network access.'
+    elif [[ ! -e .state/onnx && ( ${2:-} == --local-onnx || -t 0 ) ]]; then
       choice=y
       if [[ ${2:-} != --local-onnx ]]; then
         read -rp 'Install optional local-onnx from GitHub (requires network)? [y/N] ' choice
@@ -138,19 +167,26 @@ wait_ready() {
 }
 load_images() {
   stage='loading offline images'
-  if [[ -f images.tar ]] && { ! cmp -s images.sha256 .state/loaded || ! "$engine" image inspect "localhost/paperbox/api:$version" "localhost/paperbox/webui:$version" >/dev/null 2>&1; }; then
+  local images=("localhost/paperbox/api:$version" "localhost/paperbox/webui:$version")
+  if [[ -e platform || -e images.tar || -e images.sha256 ]]; then
+    [[ -s platform && -s images.tar && -s images.sha256 ]] || die 'Incomplete offline bundle.'
+    images+=(docker.io/library/postgres:15.2-alpine docker.io/opensearchproject/opensearch:3.6.0)
+    if cmp -s images.sha256 .state/loaded && "$engine" image inspect "${images[@]}" >/dev/null 2>&1; then return; fi
     sha256sum -c images.sha256
     "$engine" load -i images.tar
+    "$engine" image inspect "${images[@]}" >/dev/null || die 'Missing offline image.'
     cp images.sha256 .state/loaded
-  fi
-  if [[ ! -f images.tar ]] && ! "$engine" image inspect "localhost/paperbox/api:$version" "localhost/paperbox/webui:$version" >/dev/null 2>&1; then
+  elif ! "$engine" image inspect "${images[@]}" >/dev/null 2>&1; then
     pull
   fi
 }
 pull() {
+  [[ ! -e platform && ! -e images.tar ]] || die 'Use start to load the offline bundle.'
   stage='pulling online images'
+  local suffix=
+  if [[ $(uname -m) == aarch64 ]]; then suffix=-arm64; fi
   for name in api webui; do
-    remote="ghcr.io/fishskys/paperbox/$name:$version"
+    remote="ghcr.io/fishskys/paperbox/$name:$version$suffix"
     "$engine" pull "$remote"
     "$engine" tag "$remote" "localhost/paperbox/$name:$version"
   done
@@ -277,7 +313,7 @@ case $1 in
     old=$(<.state/installed)
     echo "$old -> $version"
     case "$old:$version" in
-      0.10.0:0.11.0) echo 'API/WebUI only. Keep previous images, storage and model configuration. No automatic file migration.' ;;
+      0.10.0:0.11.0|0.11.0:0.12.0) echo 'API/WebUI only. Keep previous images, storage and model configuration. No automatic file migration.' ;;
       "$version:$version") echo 'No version change.' ;;
       *) die 'Unknown migration. Review UPGRADING.md.' ;;
     esac

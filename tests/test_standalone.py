@@ -10,6 +10,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_release_versions():
+    from scripts.check_release import check
+    version = (ROOT / 'deploy/VERSION').read_text().strip()
+    assert check(tag='v' + version) == version
+    with pytest.raises(ValueError, match='Tag'):
+        check(tag='v0.0.0-invalid')
+
+
 def test_storage_wait_checks_status_without_string_timeout(monkeypatch):
     from deploy import bootstrap
 
@@ -42,6 +50,8 @@ case "$*" in
   *'service=webui') echo webui ;;
   'port api '*) echo 127.0.0.1:8077 ;;
   'port webui '*) echo 127.0.0.1:8089 ;;
+  *'--force-recreate api webui')
+    if [[ ${FAIL_SWITCH:-} && -z ${PB_API_IMAGE:-} ]]; then exit 1; fi ;;
   *' run '*) exit "${BOOT_EXIT:-0}" ;;
   *pg_dump*) echo database ;;
   *pg_restore*) grep -q database ;;
@@ -120,6 +130,33 @@ def test_unknown_upgrade_fails_closed(cli, tmp_path):
     assert ' up ' not in (tmp_path / 'calls').read_text()
 
 
+def test_offline_never_falls_back_to_network(cli, tmp_path):
+    (tmp_path / 'deploy/platform').write_text(os.uname().machine)
+    cli('start', ok=False)
+    cli('pull', ok=False)
+    cli('init', '--local-onnx', ok=False)
+    assert ' pull ' not in (tmp_path / 'calls').read_text()
+
+
+def test_update_download_verifies_before_exposing_archive(cli, tmp_path):
+    curl = tmp_path / 'curl'
+    curl.write_text('''#!/bin/bash
+case "${!#}" in
+  */latest) echo https://github.com/Fishskys/paperbox/releases/tag/v9.0.0 ;;
+  */SHA256SUMS) printf "%s  paperbox-9.0.0-linux-%s-online.tar.gz\\n" "$HASH" "$ARCH" ;;
+  *) printf archive ;;
+esac
+''')
+    curl.chmod(0o700)
+    import hashlib
+    arch = 'amd64' if os.uname().machine == 'x86_64' else 'arm64'
+    cli('update', 'download', HASH='0'*64, ARCH=arch, ok=False)
+    assert not list(tmp_path.glob('*.tar.gz'))
+    cli('update', 'download', HASH=hashlib.sha256(b'archive').hexdigest(), ARCH=arch)
+    assert (tmp_path / f'paperbox-9.0.0-linux-{arch}-online.tar.gz').read_bytes() == b'archive'
+    assert not (tmp_path / 'deploy/.state/installed').exists()
+
+
 def test_config_apply_checks_before_recreate(cli, tmp_path):
     cli('start')
     cli('config', 'apply', BOOT_EXIT='1', ok=False)
@@ -130,6 +167,7 @@ def test_config_apply_checks_before_recreate(cli, tmp_path):
 
 
 def test_app_upgrade_previews_then_recreates_only_apps(cli, tmp_path):
+    (tmp_path / 'deploy/VERSION').write_text('0.11.0')
     state = tmp_path / 'deploy/.state'
     installed = state / 'installed'
     installed.write_text('0.10.0')
@@ -147,6 +185,7 @@ def test_app_upgrade_previews_then_recreates_only_apps(cli, tmp_path):
 
 
 def test_schema_mismatch_blocks_switch_and_rollback(cli, tmp_path):
+    (tmp_path / 'deploy/VERSION').write_text('0.11.0')
     state = tmp_path / 'deploy/.state'
     (state / 'installed').write_text('0.10.0')
     cli('upgrade', '--apply', DB_REV='other', ok=False)
@@ -156,6 +195,16 @@ def test_schema_mismatch_blocks_switch_and_rollback(cli, tmp_path):
     cli('rollback', '--apply', DB_REV='new', ok=False)
     assert 'stop webui api' not in (tmp_path / 'calls').read_text()
     assert (state / 'installed').read_text().strip() == '0.11.0'
+
+
+def test_upgrade_failure_restores_old_images(cli, tmp_path):
+    state = tmp_path / 'deploy/.state'
+    (state / 'installed').write_text('0.11.0')
+    (tmp_path / 'deploy/VERSION').write_text('0.12.0')
+    cli('upgrade', '--apply', FAIL_SWITCH='1', ok=False)
+    assert (state / 'installed').read_text() == '0.11.0'
+    assert (tmp_path / 'calls').read_text().count('--force-recreate api webui') == 2
+    assert next(state.glob('pre-upgrade-*/rolled-back')).is_file()
 
 
 def test_network_scope_and_volumes(cli, tmp_path):
