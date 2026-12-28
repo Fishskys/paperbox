@@ -32,7 +32,11 @@
 
 应用切换失败时，脚本先确认数据库仍与升级前记录和回退镜像兼容，才允许恢复旧配置和镜像。手动回滚也执行相同检查。若检查失败，不要强启旧版 API。先停止写入，保留现有库和 `.state`，使用匹配当前数据库版本的程序恢复服务。未来涉及数据库变更的版本必须提供专用迁移和恢复步骤，不能复用此应用升级流程。
 
-仅适用于已有 `deploy/.state/installed` 的独立安装，不接管源码部署。保留旧安装包、配置和 `.state`，更新安装包的程序文件，执行 `./paperbox upgrade --dry-run`。当前支持 `0.10.0` 到 `0.11.0`。确认镜像覆盖配置未指向旧版本，在线安装先执行 `./paperbox pull`，离线安装替换镜像归档和校验文件。排空任务后执行 `./paperbox upgrade --apply`，自动备份配置、重建 API 和 WebUI 并检查服务；不迁移存储。需要回退应用时执行 `./paperbox rollback --apply`，并恢复原版本的安装程序。
+仅适用于已有 `deploy/.state/installed` 的独立安装，不接管源码部署。`v0.10.0` 官方源码不含独立安装器，源码用户请走源码升级步骤。独立安装只允许启动脚本中逐一列出的版本对，包括 `0.11.0 → 0.12.0`；不跨版本自动迁移数据库。
+
+1. 从 Release 取包并校验，或在支持的启动脚本中运行 `./paperbox update download online`（离线包改用 `offline`）。下载不会自动应用。保留旧安装包，解压新版到空目录，不要覆盖安装目录中的 `deploy/.env`、`advanced.env` 和 `.state`。
+2. 仅替换旧目录的程序和部署模板。离线包连同 `images.tar`、`images.sha256`、`platform` 整组替换，改回在线时将旧三件移出安装目录。移除指向旧版本的镜像覆盖。保持原服务运行，执行 `./paperbox upgrade --dry-run`，在线安装再执行 `./paperbox pull`。
+3. 排空任务后执行 `./paperbox upgrade --apply`，自动备份配置、重建 API 和 WebUI 并检查服务；不迁移存储。需要回退应用时执行 `./paperbox rollback --apply`，并恢复原版本的安装程序。
 
 ## 0.9.3 → 0.10.0
 

@@ -853,6 +853,10 @@ upsert 成 `source=env` 的 admin 行；也可以直接用 `uv run python script
 
 ## 单机安装包
 
+下载与校验见 [安装步骤](README.md#安装步骤)。在线包从 GHCR 拉取固定版本应用镜像，并拉取 PostgreSQL 和 OpenSearch。离线包包含这四张镜像，不含 Docling、MinIO、local-onnx 或模型权重。离线安装不要选择联网安装模型，已有 MinIO 部署另须保留原镜像。可以先不配置模型启动；导入 PDF 并完成向量索引需要可达的向量提供商。离线环境可连接内网中已部署的服务。
+
+支持更新检查的启动脚本可用 `./paperbox update check` 查看最新版，用 `./paperbox update download online` 或 `./paperbox update download offline` 下载本机架构安装包，需要 curl 和网络。下载先验证 SHA256，不覆盖同名文件，不更换运行程序或数据。旧版脚本没有这些命令时，直接下载 Release 附件。
+
 API 镜像构建时以运行用户导入应用及健康检查脚本，确认源码在镜像内可读，不改变宿主机权限。重复启动时按 Compose 项目与服务标签识别本实例占用的端口。
 
 在新目录解压后执行 `./paperbox init` 和 `./paperbox start`。首次启动校验并载入镜像、启动三个存储依赖，等待数据库和检索服务就绪，执行迁移、创建索引和检索管道，随后启动 API 和 WebUI。初始化失败可修复原因后重新 `start`。已初始化的库跳过建表建索引。默认只发布两个回环端口，鉴权沿用应用默认策略。
